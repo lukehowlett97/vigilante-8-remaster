@@ -1,0 +1,20 @@
+# Original PS1 USA Rev 1 development build
+
+Use Python 3.12 and .NET 10 x64 on Windows. From the repository root on the same drive as the disc, run the following in PowerShell. Use a clean build directory. Keep the original data outside Git.
+
+```powershell
+$cue = 'C:\Games\Vigilante 8\Vigilante 8.cue'
+python tools/recompone-v8/prepare_rev1.py $cue
+if ($LASTEXITCODE) { throw 'Profile generation failed' }
+Push-Location build-rev1
+dotnet run --project tools/recompone-reference/RecompOne.Recompiler -c Release -- reference/generated/v8.recompone.json
+if ($LASTEXITCODE) { throw 'Recompilation failed' }
+dotnet build reference/generated/recompiled/Vigilante8PC.csproj -c Debug -o run
+if ($LASTEXITCODE) { throw 'Build failed' }
+& ./run/Vigilante8PC.exe $cue
+Pop-Location
+```
+
+All derived maps, staging copies and output stay under ignored build-rev1. The source checkout and original profile are independent. The generator verifies the Rev 1 boot hash, reruns the structural audit, checks the startup extent, DLL entry pointers, patch addresses and renderer dispatch sites, and records the selected constants in reference/generated/profile.json inside that tree. GP offsets come from matched instructions. Review artifacts in reference/generated/audit. This is a CUE-only development build. Do not use the older loose manifest or the optional guest and Dreamland postprocessors.
+
+The first Windows build accepted all 96 patch declarations and 40 SDK replacements. RecompOne reports a duplicate pre-hook at 80020358, where the upstream projectile tracing hook supersedes owner tracking. The initial run exited the startup clear loop, initialized GP and reached ResetGraph. This is partial validation only.

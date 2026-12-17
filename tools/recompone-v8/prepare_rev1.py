@@ -1,0 +1,222 @@
+"""Generate an isolated PS1 USA Rev 1 build tree. Never edit the base profile."""
+import argparse
+import csv
+import json
+import re
+import runpy
+import shutil
+import struct
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OUT = ROOT / 'build-rev1'
+GEN = OUT / 'reference/generated'
+TOOLS = OUT / 'tools/recompone-reference'
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def dump(path, obj):
+    path.write_text(json.dumps(obj, indent=2) + '\n', encoding='utf8')
+
+
+def gp_offsets(a):
+    # Take only actual GP-relative loads, stores and address constructions.
+    votes = defaultdict(Counter)
+    for f in (ROOT / 'analysis/SLUS_005.10/mips').glob('8*.s'):
+        for line in f.read_text().splitlines()[1:]:
+            m = re.search(r'(0x[0-9a-f]+)\(gp\)|gp,(0x[0-9a-f]+)', line)
+            if not m:
+                continue
+            pc = int(line[:8], 16)
+            if pc in a['hits']:
+                w = a['main'][pc + a['hits'][pc]]
+                if (w >> 21) & 31 == 28 and w >> 26 in (9,32,33,35,36,37,40,41,43):
+                    votes[int(m[1] or m[2], 16)][w & 65535] += 1
+    return {p: next(iter(c)) for p,c in votes.items() if len(c)==1}
+
+
+def control(w):
+    return w >> 26 in (1,2,3,4,5,6,7) or (w >> 26 == 0 and w & 63 in (8,9))
+
+
+def extent(image, start, end):
+    # Keep delay slots and extend through forward branch targets. J/JAL
+    # targets outside the extent are handled by RecompOne's dispatcher.
+    limit = max(image) + 4 if not image else next(reversed(image)) + 4
+    end = min(limit, end)
+    pc = start
+    while pc < end:
+        w = image[pc]
+        if control(w):
+            end = max(end, pc + 8)
+            if w >> 26 in (1,4,5,6,7):
+                target = pc + 4 + 4 * (((w & 65535) ^ 32768) - 32768)
+                if pc < target < start + 0x3000 and target < limit:
+                    end = max(end, target + 4)
+        pc += 4
+    require(end <= limit and end > start, f'bad extent {start:X}')
+    return end
+
+
+def make_map(a, name, image, patches):
+    old = a['maps'][name]
+    anchors = a['tables'][name][2]
+    starts = {}
+    stops = {}
+    for p,f in old.items():
+        q, kind = a['candidate'](name, p)
+        if q is None or q not in image:
+            continue
+        if kind == 'bracket':
+            # Only retain interpolated entries supported by local instructions.
+            tokens, local, _ = a['tables'][name]
+            evidence = [local.get(q+i)==tokens[p+i] for i in range(0,min(32,f['size']),4)
+                        if p+i in tokens]
+            if len(evidence)<2 or not all(evidence):
+                continue
+        if q in starts and kind != 'call':
+            continue
+        end = p + f['size']
+        # The previous last instruction is often a return delay slot.
+        delta = anchors.get(end-4, q-p)
+        size = end + delta - q
+        if size <= 0 or abs(size-f['size'])>0x400:
+            size = f['size']
+        starts[q] = f['name']
+        stops[q] = q + size
+
+    if name == 'main':
+        require(starts[0x80011768]=='start' and stops[0x80011768]==0x800117a0,
+                'startup loop or delay slot split')
+        lo, hi = 0x80011768, 0x800578ec
+        # Discover indirect callbacks in gaps in Ghidra's original inventory.
+        # Require a stack frame and a return address save, or an actual pointer.
+        pointers = set(image.values())
+        for q in range(lo, hi, 4):
+            w = image[q]
+            if w >> 16 == 0x27bd and w & 0x8000 and not control(image[q-4]):
+                if q in pointers or any(image.get(q+i,0)>>16 == 0xafbf for i in range(4,64,4)):
+                    starts.setdefault(q, f'frame_{q:08X}')
+            if w >> 26 == 3:
+                dest = 0x80000000 | ((w & 0x3ffffff)<<2)
+                if lo <= dest < hi:
+                    starts.setdefault(dest, f'call_{dest:08X}')
+        # Startup ends in a tail jump, not JAL.
+        main_pc = 0x80000000 | ((image[0x80011798] & 0x3ffffff)<<2)
+        starts.setdefault(main_pc, 'boot_main')
+    else:
+        hi = next(reversed(image)) + 4
+        entry = image[0x80100004]
+        require(entry in image, f'{name} missing entry')
+        starts.setdefault(entry, f'entry_{entry:08X}')
+
+    # Some SDK patches are on subroutines discovered only from local JALs.
+    for patch in patches:
+        if patch["overlay"] == name:
+            pc = int(patch["address"],16)
+            if pc not in starts and (0x0c000000 | ((pc >> 2) & 0x3ffffff)) in image.values():
+                starts[pc] = f"callee_{pc:08X}"
+    ordered = sorted(starts)
+    result = []
+    for q,nxt in zip(ordered, ordered[1:]+[hi]):
+        end = extent(image, q, stops.get(q,nxt))
+        result.append(dict(address=f'0x{q:08X}', name=starts[q], size=end-q))
+    for patch in patches:
+        if patch['overlay']==name:
+            pc = int(patch['address'],16)
+            require(pc in starts and not control(image.get(pc-4,0)), f'bad patch {name} {pc:X}')
+    return result
+
+
+def generate(cue):
+    GEN.mkdir(parents=True,exist_ok=True)
+    subprocess.run([sys.executable,str(HERE/'prepare_reference.py'),'--skip-dreamland',
+                    '--cue',str(cue),'--output',str(GEN)],check=True)
+    sys.argv = ['audit_rev1.py',str(cue),'--generated',str(GEN)]
+    a = runpy.run_path(str(HERE/'audit_rev1.py'),run_name='__main__')
+    cfg = a['cfg']
+    gp = gp_offsets(a)
+    for p in (0x168,0x6a4,0x6a8,0x6ac,0x6bc,0x7d0,0x7d4):
+        require(p in gp, f'unresolved GP offset {p:X}')
+    require(len(cfg['patches'])==96, 'upstream patch inventory changed')
+    for patch in cfg['patches']:
+        k,p = patch['overlay'],int(patch['address'],16)
+        q,kind = a['candidate'](k,p)
+        require(q and kind not in ('unknown','bracket','conflict'),f'unresolved {patch}')
+        if kind in ('both','fingerprint'):
+            long = a['long_hits'] if k=='main' else a['tables'][k][2]
+            require(long.get(p,q-p)==q-p, f'fingerprint disagreement {p:X}')
+        patch['address']=f'{q:08X}'
+    dump(GEN/'v8.recompone.json',cfg)
+    disc = a['DataTrack'](a['parse_cue'](cue)[0]['file'])
+    try:
+        for k in a['maps']:
+            if k=='main':
+                image = a['main']
+            else:
+                item = next(i for i in cfg['overlays'] if i['name']==k)
+                entry = a['files'][item['file'].replace('\\','/').upper()]
+                raw = bytearray(disc.read_extent(entry['lba'],entry['size']))
+                a['reloc'](raw,a['DLL'])
+                image = a['words'](raw[:struct.unpack_from('<I',raw)[0]],a['DLL'])
+            filename = 'SLUS_005.10' if k=='main' else k
+            functions = make_map(a,k,image,cfg['patches'])
+            dump(GEN/'function-maps'/f'{filename}.json',dict(functions=functions))
+            print(k,len(functions))
+    finally:
+        disc.close()
+    # Resolve runtime constants only in an isolated copy of the toolchain.
+    # No global address substitution in shared code or other games.
+    shutil.copytree(ROOT/'tools/recompone-reference',TOOLS,dirs_exist_ok=True,
+                    ignore=shutil.ignore_patterns('obj','bin','.git'))
+    shutil.copyfile(ROOT/'NuGet.Config',OUT/'NuGet.Config')
+    sdk = TOOLS/'RecompOne.Runtime/sdk'
+    compiler = TOOLS/'RecompOne.Recompiler/Analysis/JumpTableAnalyzer.cs'
+    addresses = {}
+    for p in (0x80024c70,0x80015980,0x8001170c,0x80011748,0x800451d4,
+              0x80045190,0x800215b8,0x80018080,0x80018124,0x80018530,
+              0x80025400,0x8002ca94,0x8002cce8,0x8003d1e8,0x8001be5c):
+        addresses[p] = p+a['hits'][p]
+    addresses.update({p:q for p,(q,_) in a['indirect'].items()})
+    addresses.update({0x8005ed4c:a['address_pair'](0x80046180),
+                      0x800568d4:a['address_pair'](0x80017208),
+                      0x80065030:a['address_pair'](0x80050608)+10,
+                      0x80110768:a['candidate']('SHELL',0x80110768)[0]})
+    addresses[0x800568d8]=addresses[0x800568d4]+4
+    # Absolute SDK data and BSS anchors, checked against the pinned boot image.
+    for p in (0x80065308,0x8006531c,0x8006531d):
+        addresses[p]=p+0x1160
+    for p in (0x800738a0,0x8006f6e0,0x8006f6f4,0x8006f6fc,0x8008f020,0x800911a0,
+              0x80065b54,0x80065b55,0x80065b56,0x80065b08,0x80065b09,0x80065b0a,
+              0x80065afc,0x80065b30,0x80065930,0x80065c04,0x80065be8):
+        addresses[p]=p+0x11b0
+    for p in (0x8001c0d8,0x8001cd04,0x8001cd60,0x8001cda0):
+        q=p+addresses[0x8001be5c]-0x8001be5c
+        w=a['main'][q]
+        require(w==0x00200008 if p<0x8001cd60 else 0x8001bec0<=w<0x8001d400,'bad dispatch')
+        addresses[p]=q
+    dump(GEN/'profile.json',dict(gp={f'{p:X}':f'{q:X}' for p,q in sorted(gp.items())},
+          addresses={f'{p:X}':f'{q:X}' for p,q in sorted(addresses.items())}))
+    for file in (compiler,sdk/'V8Compat.cs',sdk/'LibCd.cs',sdk/'V8ArenaRegistry.cs'):
+        text=file.read_text(encoding='utf-8-sig')
+        def change(m):
+            p=int(m[2],16)
+            q=(gp if m[1] else addresses).get(p,p)
+            return m[1]+f'0x{q:X}u'
+        text=re.sub(r'((?:c\.GP|gp) \+ |)0x([0-9A-Fa-f]+)u\b',change,text)
+        file.write_text(text,encoding='utf8')
+    print('Rev 1 staging complete',OUT)
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('cue',type=Path)
+    generate(parser.parse_args().cue.resolve())
