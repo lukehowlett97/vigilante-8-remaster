@@ -18,3 +18,9 @@ Pop-Location
 All derived maps, staging copies and output stay under ignored build-rev1. The source checkout and original profile are independent. The generator verifies the Rev 1 boot hash, reruns the structural audit, checks the startup extent, DLL entry pointers, patch addresses and renderer dispatch sites, and records the selected constants in reference/generated/profile.json inside that tree. GP offsets come from matched instructions. Review artifacts in reference/generated/audit. This is a CUE-only development build. Do not use the older loose manifest or the optional guest and Dreamland postprocessors.
 
 The first Windows build accepted all 96 patch declarations and 40 SDK replacements. RecompOne reports a duplicate pre-hook at 80020358, where the upstream projectile tracing hook supersedes owner tracking. The initial run exited the startup clear loop, initialized GP and reached ResetGraph. This is partial validation only.
+
+## Startup regression
+
+A forward branch to a block beyond the original Ghidra extent caused the first build to fall through into an unmapped continuation at 8005400C inside the SDK print routine. The revised extent walker includes the continuation and delay slot. The next replay completed ResetGraph, read the 13-track TOC and loaded SHELL. Card state pointers come from the matched wait routine. The pinned heap reservation uses the aligned local SHELL file length.
+
+For diagnosis only, run `python tools/recompone-v8/trace_rev1.py` after code generation and before compiling to sample generated branch labels and return addresses. Regenerating removes instrumentation from the game methods.

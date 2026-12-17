@@ -50,7 +50,7 @@ def control(w):
 def extent(image, start, end):
     # Keep delay slots and extend through forward branch targets. J/JAL
     # targets outside the extent are handled by RecompOne's dispatcher.
-    limit = max(image) + 4 if not image else next(reversed(image)) + 4
+    limit = next(reversed(image)) + 4
     end = min(limit, end)
     pc = start
     while pc < end:
@@ -61,6 +61,14 @@ def extent(image, start, end):
                 target = pc + 4 + 4 * (((w & 65535) ^ 32768) - 32768)
                 if pc < target < start + 0x3000 and target < limit:
                     end = max(end, target + 4)
+        # A forward branch may land on the first instruction of a block.
+        # Include its continuation through the next unconditional transfer.
+        if pc+4 == end and end < limit and end-start < 0x3000:
+            prev = image.get(pc-4,0)
+            terminal = (prev>>26==2 or (prev>>26==0 and prev&63==8)
+                        or prev>>16==0x1000)
+            if not terminal:
+                end += 4
         pc += 4
     require(end <= limit and end > start, f'bad extent {start:X}')
     return end
@@ -167,6 +175,8 @@ def generate(cue):
                 raw = bytearray(disc.read_extent(entry['lba'],entry['size']))
                 a['reloc'](raw,a['DLL'])
                 image = a['words'](raw[:struct.unpack_from('<I',raw)[0]],a['DLL'])
+            if k == 'SHELL':
+                shell = image
             filename = 'SLUS_005.10' if k=='main' else k
             functions = make_map(a,k,image,cfg['patches'])
             dump(GEN/'function-maps'/f'{filename}.json',dict(functions=functions))
@@ -190,6 +200,14 @@ def generate(cue):
                       0x800568d4:a['address_pair'](0x80017208),
                       0x80065030:a['address_pair'](0x80050608)+10,
                       0x80110768:a['candidate']('SHELL',0x80110768)[0]})
+    # Extract the card library's state and result pointers from the
+    # matched wait routine rather than assuming a uniform SHELL shift.
+    card = a['candidate']('SHELL',0x801100f4)[0]
+    for old, index in ((0x80113438,0),(0x80113484,25),(0x80113480,32)):
+        pc = card + index*4
+        require(shell[pc] >> 26 == 15 and shell[pc+4] >> 26 == 9, 'card address')
+        addresses[old] = (shell[pc]&65535)<<16 | (shell[pc+4]&65535)
+    addresses[0x80116d98] = a['DLL'] + ((a['files']['SHELL/SHELL.DLL']['size']+7)&~7)
     addresses[0x800568d8]=addresses[0x800568d4]+4
     # Absolute SDK data and BSS anchors, checked against the pinned boot image.
     for p in (0x80065308,0x8006531c,0x8006531d):
