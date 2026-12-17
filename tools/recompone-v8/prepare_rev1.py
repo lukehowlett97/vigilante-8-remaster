@@ -117,6 +117,13 @@ def make_map(a, name, image, patches):
                 dest = 0x80000000 | ((w & 0x3ffffff)<<2)
                 if lo <= dest < hi:
                     starts.setdefault(dest, f'call_{dest:08X}')
+        # Name/callback pairs precede the string data. Terminate at the
+        # first non-pointer pair, never treating strings as function starts.
+        for slot in range(a['MAIN'],lo,8):
+            label, fn = image[slot], image[slot+4]
+            if not (a['MAIN'] <= label < 0x80067000 and lo<=fn<hi and fn%4==0):
+                break
+            starts.setdefault(fn, f'factory_{fn:08X}')
         # VSyncCallback's argument is constructed in the JAL delay slot.
         vsync = next(q for q,n in starts.items() if n=='VSyncCallback')
         for pc in range(lo,hi,4):
@@ -173,6 +180,10 @@ def generate(cue):
             long = a['long_hits'] if k=='main' else a['tables'][k][2]
             require(long.get(p,q-p)==q-p, f'fingerprint disagreement {p:X}')
         patch['address']=f'{q:08X}'
+    # Stock PS1 lane. Do not write an N64 selector record into SHELL.
+    cfg['patches'] = [p for p in cfg['patches'] if p['target'].split('.')[-1]
+                      not in ('BeginNativeLocationSelector','EndNativeLocationSelector',
+                              'FinishNativeLocationLaunch')]
     dump(GEN/'v8.recompone.json',cfg)
     disc = a['DataTrack'](a['parse_cue'](cue)[0]['file'])
     try:

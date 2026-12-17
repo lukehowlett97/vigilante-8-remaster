@@ -28,3 +28,7 @@ For diagnosis only, run `python tools/recompone-v8/trace_rev1.py` after code gen
 ## Main menu
 
 The Rev 1 callback registration loads the VBlank routine in a JAL delay slot. Including that entry allowed oilfield_physics_smoke.txt to reach the original menu, accept Arcade, select Oil Fields, choose the player and enemies, and request Terrain/OilField.exp. Verified the menu capture visually. The first level load exposed an indirect factory callback in the executable's leading name/pointer table.
+
+## Oil Fields entry
+
+The first pair in Rev 1's executable name/callback table identifies 80022D3C. Generating dispatch entries from this table resolved the level factory failure. The PS1 profile omits three optional Dreamland selector hooks that wrote to SHELL even without a Dreamland overlay. With the original renderer and the Oil Fields physics fixture the game reached 2,200+ physics ticks within a bounded 60-second run. Framebuffer captures at 180 and 900 ticks showed the refinery, vehicle, radar and subsequent combat.
