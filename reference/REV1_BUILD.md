@@ -24,3 +24,7 @@ The first Windows build accepted all 96 patch declarations and 40 SDK replacemen
 A forward branch to a block beyond the original Ghidra extent caused the first build to fall through into an unmapped continuation at 8005400C inside the SDK print routine. The revised extent walker includes the continuation and delay slot. The next replay completed ResetGraph, read the 13-track TOC and loaded SHELL. Card state pointers come from the matched wait routine. The pinned heap reservation uses the aligned local SHELL file length.
 
 For diagnosis only, run `python tools/recompone-v8/trace_rev1.py` after code generation and before compiling to sample generated branch labels and return addresses. Regenerating removes instrumentation from the game methods.
+
+## Main menu
+
+The Rev 1 callback registration loads the VBlank routine in a JAL delay slot. Including that entry allowed oilfield_physics_smoke.txt to reach the original menu, accept Arcade, select Oil Fields, choose the player and enemies, and request Terrain/OilField.exp. Verified the menu capture visually. The first level load exposed an indirect factory callback in the executable's leading name/pointer table.

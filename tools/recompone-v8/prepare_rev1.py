@@ -117,6 +117,16 @@ def make_map(a, name, image, patches):
                 dest = 0x80000000 | ((w & 0x3ffffff)<<2)
                 if lo <= dest < hi:
                     starts.setdefault(dest, f'call_{dest:08X}')
+        # VSyncCallback's argument is constructed in the JAL delay slot.
+        vsync = next(q for q,n in starts.items() if n=='VSyncCallback')
+        for pc in range(lo,hi,4):
+            if image[pc] != (0x0c000000 | ((vsync>>2)&0x3ffffff)):
+                continue
+            arg = image[pc+4]
+            if arg>>16==0x2484 and image[pc-4]==0x3c048001:
+                callback = lo - (lo&65535) + (arg&65535)
+                starts.setdefault(callback, f'vblank_{callback:08X}')
+        require(0x80011d80 in starts, 'VBlank callback missing')
         # Startup ends in a tail jump, not JAL.
         main_pc = 0x80000000 | ((image[0x80011798] & 0x3ffffff)<<2)
         starts.setdefault(main_pc, 'boot_main')
