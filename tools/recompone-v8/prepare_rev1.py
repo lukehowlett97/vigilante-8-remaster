@@ -173,6 +173,33 @@ def make_map(a, name, image, patches):
     return result
 
 
+def shape_stores(raw, image, name):
+    """Match relocated LUI/ADDIU pairs stored into the shape field."""
+    pos = struct.unpack_from('<I',raw)[0]
+    entries = set()
+    while pos < len(raw):
+        entry = struct.unpack_from('<I',raw,pos)[0]
+        if entry == 0xffffffff:
+            break
+        entries.add(entry)
+        pos += 8 if entry & 3 == 1 else 4
+    for pc,word in image.items():
+        if word != 0xae02005c or image.get(pc-8) != 0x3c028010:
+            continue
+        lo = image[pc-4]
+        if lo>>16 != 0x2442:
+            continue
+        offset = pc - 0x80100000
+        # Both halves must belong to the DLL relocation table. Require
+        # a single retail box record followed by the terminator.
+        shape = 0x80100000 + (lo & 65535)
+        require(offset-8+1 in entries and offset-4+2 in entries
+                and image[shape]==1 and image[shape+28]&65535==0,
+                f'unverified {name} shape at {pc:X}')
+        yield dict(overlay=name,address=f'{pc:08X}',mode='inline',
+                   target='RecompOne.Runtime.Sdk.Rev1Overlay.ResolveCollisionShape')
+
+
 def generate(cue):
     GEN.mkdir(parents=True,exist_ok=True)
     subprocess.run([sys.executable,str(HERE/'prepare_reference.py'),'--skip-dreamland',
@@ -196,7 +223,7 @@ def generate(cue):
     cfg['patches'] = [p for p in cfg['patches'] if p['target'].split('.')[-1]
                       not in ('BeginNativeLocationSelector','EndNativeLocationSelector',
                               'FinishNativeLocationLaunch')]
-    dump(GEN/'v8.recompone.json',cfg)
+    shapes = []
     disc = a['DataTrack'](a['parse_cue'](cue)[0]['file'])
     try:
         for k in a['maps']:
@@ -208,6 +235,8 @@ def generate(cue):
                 raw = bytearray(disc.read_extent(entry['lba'],entry['size']))
                 a['reloc'](raw,a['DLL'])
                 image = a['words'](raw[:struct.unpack_from('<I',raw)[0]],a['DLL'])
+            if k in ('OILFIELD','CASNOCTY'):
+                shapes.extend(shape_stores(raw,image,k))
             if k == 'SHELL':
                 shell = image
             filename = 'SLUS_005.10' if k=='main' else k
@@ -216,12 +245,16 @@ def generate(cue):
             print(k,len(functions))
     finally:
         disc.close()
+    require(len(shapes)==3, 'expected three arena box stores')
+    cfg['patches'].extend(shapes)
+    dump(GEN/'v8.recompone.json',cfg)
     # Resolve runtime constants only in an isolated copy of the toolchain.
     # No global address substitution in shared code or other games.
     shutil.copytree(ROOT/'tools/recompone-reference',TOOLS,dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns('obj','bin','.git'))
     shutil.copyfile(ROOT/'NuGet.Config',OUT/'NuGet.Config')
     sdk = TOOLS/'RecompOne.Runtime/sdk'
+    shutil.copyfile(HERE/'Rev1Overlay.cs',sdk/'Rev1Overlay.cs')
     compiler = TOOLS/'RecompOne.Recompiler/Analysis/JumpTableAnalyzer.cs'
     addresses = {}
     for p in (0x80024c70,0x80015980,0x8001170c,0x80011748,0x800451d4,

@@ -76,3 +76,24 @@ The upstream all preset includes the N64 Dreamland arena, which timed out as exp
 The upstream oilfield_match_smoke.txt drives and fires, then sends Circle at result poll 320. This replays the match. In the heap-validated run a defeat at tick 4261 was followed by a second OILFIELD load. To verify quitting, select oilfield_rev1_return.txt instead, set RECOMPONE_DISPLAY_PROBE_INTERVAL=120 and use check_rev1_run.py with --return-to-menu. This fixture leaves the player idle and allows the original opponents to defeat the player. It sends Cross at result poll 320. No game state is written by the fixture.
 
 The published host reached defeat at tick 4372 and emitted both stock teardown markers. A diagnostic repeat reached defeat at tick 4335. The Cross input led to resident SHELL reuse, the menu sound bank at LBA 1472, title music at LBA 109500 and changing 640x480 frames. The last framebuffer was visually verified as the original 1 PLAYER / 2 PLAYER / OPTIONS menu. This route does not visit PRESS START again, so a second press_start stage is not a valid completion condition. The instrumentation leaves the game running until the external timeout. Victory, manual controls and the bonus arenas remain unverified.
+
+## Collision data and active match regression
+
+Oil Fields publishes linked box addresses 80100064 and 801000A8 in object field +5C. Casino City does the same with 80100094. The main collision walker accesses the heap object outside the arena memory wrapper. At those linked addresses the resident SHELL can supply unrelated text. The generator checks both DLL relocation entries, the address construction and store, the box tag and the terminator. Three inline hooks resolve the pointer before the original store. No contact or damage response is skipped. The optional trace_rev1.py diagnostic also traps unexpected shape tags. It is absent from the published build.
+
+For an active match that exits after defeat, use the evidence settings above in a fresh process, with these changes before starting the host. The replay uses the same inputs as the upstream combat test until the result screen.
+
+```powershell
+(Get-Content $env:RECOMPONE_INPUT_FILE).Replace('320+2=CIRCLE','320+2=CROSS') | Set-Content -Encoding ascii combat.txt
+$env:RECOMPONE_INPUT_FILE = (Resolve-Path combat.txt).Path
+$env:RECOMPONE_DISPLAY_PROBE_INTERVAL = '90'
+$env:RECOMPONE_TRACE_MENU_TEXT = '1'
+$env:RECOMPONE_TRACE_LEVEL_LOAD = '1'
+Remove-Item Env:RECOMPONE_VALIDATE_HEAP,Env:RECOMPONE_AUDIO_CAPTURE -ErrorAction SilentlyContinue
+```
+
+Check the output with `python ../tools/recompone-v8/check_rev1_run.py match.log match.jsonl --combat --return-to-menu`. The updated standalone passed both checks in a 145-second run with 5,629 distinct physics ticks, weapon hits, damage on both sides, defeat, Cross and changing menu frames.
+
+Earlier extended runs stalled in the shape walker. A separate diagnostic run also reached an invalid callback 27808080 around tick 863 after an Oil Fields object was retired and queued again. The pointer change addresses a specific relocation error. Different game RNG across runs prevents attributing either earlier failure conclusively to this error. Keep the invalid callback open for further lifetime tracing and repeat long sessions before claiming stability. There is no fallback that silently ignores the callback.
+
+Both affected arenas passed the updated standalone regression at 1,080 ticks each with the 18-second setting. The deployed executable matched the tested SHA-256 695C3F9F71FD8CA815A89ABCC6E681D651EB8DFBD4B0C62DCBE8F03C9BF3175C and passed the local disc probe.
