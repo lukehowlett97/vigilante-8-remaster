@@ -70,3 +70,9 @@ python ../tools/recompone-v8/run_reference_soak.py --exe standalone/Vigilante8PC
 ```
 
 The upstream all preset includes the N64 Dreamland arena, which timed out as expected on the retail selector. The explicit list avoids it. Six retail maps passed initially. Valley Farms and Hoover Dam failed before their first tick with missing dispatch entries at linked 801000E8 and 80100190. Both were direct local JALs to frame prologues hidden within an inferred DLL entry span. The generator now scans terrain calls for these targets. Both failed arenas passed the 14-second retest. These checks cover eight selectable arenas across builds, excluding the two locked bonus arenas.
+
+## Results and menu return
+
+The upstream oilfield_match_smoke.txt drives and fires, then sends Circle at result poll 320. This replays the match. In the heap-validated run a defeat at tick 4261 was followed by a second OILFIELD load. To verify quitting, select oilfield_rev1_return.txt instead, set RECOMPONE_DISPLAY_PROBE_INTERVAL=120 and use check_rev1_run.py with --return-to-menu. This fixture leaves the player idle and allows the original opponents to defeat the player. It sends Cross at result poll 320. No game state is written by the fixture.
+
+The published host reached defeat at tick 4372 and emitted both stock teardown markers. A diagnostic repeat reached defeat at tick 4335. The Cross input led to resident SHELL reuse, the menu sound bank at LBA 1472, title music at LBA 109500 and changing 640x480 frames. The last framebuffer was visually verified as the original 1 PLAYER / 2 PLAYER / OPTIONS menu. This route does not visit PRESS START again, so a second press_start stage is not a valid completion condition. The instrumentation leaves the game running until the external timeout. Victory, manual controls and the bonus arenas remain unverified.

@@ -59,8 +59,14 @@ def main():
     if args.return_to_menu:
         _, result, after = log.partition("[Input] stage 'result_screen'")
         check(result and "pulse at stage 'result_screen'" in after, 'result and scripted dismissal')
-        check(re.search(r"\[Input\] stage '(press_start|main_menu|player_count|choose_player|select_location)'",after),
-              'menu recognized after results')
+        # Cross returns directly to the player-count menu without visiting
+        # PRESS START. The upstream stage recognizer remains in gameplay.
+        # Require the upstream teardown markers and changing menu frames.
+        check("p1=0x4000" in after and "reused resident SHELL.DLL" in after and
+              "[LibCd] ReadN start LBA=1472 " in after and
+              "[CDDA] play LBA=109500 " in after, 'stock title teardown markers')
+        hashes = set(re.findall(r'framebuffer 640x480 nonzero=\d+ hash=(0x[0-9A-F]+)', after))
+        check(len(hashes) >= 2, 'changing 640x480 menu frames after results')
     print(f'Observed {len(states)} distinct physics ticks. This check does not certify the entire session.')
 
 
