@@ -60,3 +60,13 @@ The game continuously runs after the fixture, so the test process stops at the t
 The 2,238-tick physics capture verified active-low inputs at ticks 240, 360 and 480, increased horizontal speed during acceleration, rotation during steering, lower speed after braking, and collision pre/post callbacks. A separate match with heap validation recorded projectile creation, registration, hit, retirement and damage to both sides. A collision with a kind-2 vehicle occurred at tick 499. During an additional passive replay the AI attacked without player input. The existing audio checker passed 96.223 seconds of stereo 44.1 kHz PCM at -9.00 dBFS RMS with zero clipped samples at that checkpoint. These are behavioral smoke checks, not comparison with console output or subjective listening tests.
 
 One earlier match stopped advancing near tick 2557. The optional label sampler repeatedly reported PC 8001EB6C with RA 8001EF3C in the collision shape walk. The unknown-shape path branches back without advancing S1. The source of a possible bad shape pointer or tag is unconfirmed. No collision checks have been bypassed. A second run with different game RNG progressed beyond this point.
+
+## Retail arena regression
+
+Run the upstream test in build-rev1 with the Original renderer variables above and a fresh environment for the suite (no custom input or trace paths).
+
+```powershell
+python ../tools/recompone-v8/run_reference_soak.py --exe standalone/Vigilante8PC.exe --cue $cue --maps oil_fields,ski_resort,canyonlands,casino_city,valley_farms,hoover_dam,ghost_town,aircraft_graveyard --seconds 14 --continue-on-failure --output retail-soak
+```
+
+The upstream all preset includes the N64 Dreamland arena, which timed out as expected on the retail selector. The explicit list avoids it. Six retail maps passed initially. Valley Farms and Hoover Dam failed before their first tick with missing dispatch entries at linked 801000E8 and 80100190. Both were direct local JALs to frame prologues hidden within an inferred DLL entry span. The generator now scans terrain calls for these targets. Both failed arenas passed the 14-second retest. These checks cover eight selectable arenas across builds, excluding the two locked bonus arenas.

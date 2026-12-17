@@ -142,6 +142,18 @@ def make_map(a, name, image, patches):
         entry = image[0x80100004]
         require(entry in image, f'{name} missing entry')
         starts.setdefault(entry, f'entry_{entry:08X}')
+        if name not in ('SHELL','LOAD'):
+            # Terrain headers contain a short entry stub followed by data.
+            # A broad inferred span hides nested callees from DiscoverCalls.
+            # Register local JALs explicitly after checking the linked target.
+            for w in image.values():
+                if w >> 26 != 3:
+                    continue
+                target = 0x80000000 | ((w & 0x3ffffff)<<2)
+                if target in image and target not in starts:
+                    require(image[target]>>16 == 0x27bd and image[target]&0x8000,
+                            f'{name} unverified local callee {target:X}')
+                    starts[target] = f'local_{target:08X}'
 
     # Some SDK patches are on subroutines discovered only from local JALs.
     for patch in patches:
