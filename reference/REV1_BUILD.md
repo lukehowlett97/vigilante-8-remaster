@@ -32,3 +32,31 @@ The Rev 1 callback registration loads the VBlank routine in a JAL delay slot. In
 ## Oil Fields entry
 
 The first pair in Rev 1's executable name/callback table identifies 80022D3C. Generating dispatch entries from this table resolved the level factory failure. The PS1 profile omits three optional Dreamland selector hooks that wrote to SHELL even without a Dreamland overlay. With the original renderer and the Oil Fields physics fixture the game reached 2,200+ physics ticks within a bounded 60-second run. Framebuffer captures at 180 and 900 ticks showed the refinery, vehicle, radar and subsequent combat.
+
+## Windows handoff and evidence checks
+
+From the repository root in PowerShell, run `./tools/recompone-v8/build_rev1.ps1 -Publish`. This builds the self-contained Windows x64 host and checks the boot hash through the published host. Use `build-rev1/standalone/play_rev1.cmd` to select the Original renderer and the CUE in C:\Games\Vigilante 8. An optional first argument specifies a different path to the same disc. Copy the executable and CMD together to a writable Windows folder. Keep saves, settings and disc files local. Launching the bare EXE uses the upstream Enhanced default.
+
+To collect evidence from a bounded replay, use separate output folders for each process, select the Original renderer and use an absolute path for every environment variable that names a file. These instructions assume the build-rev1 working directory.
+
+```powershell
+$env:RECOMPONE_ORIGINAL_RENDERER_ORACLE = '1'
+$env:RECOMPONE_GRAPHICS_PRESET = 'Original'
+$env:RECOMPONE_DISABLE_LIVE_INPUT = '1'
+$env:RECOMPONE_WINDOW_VISIBLE = '0'
+$env:RECOMPONE_TRACE_VEHICLE = '1'
+$env:RECOMPONE_TRACE_WEAPONS = '1'
+$env:RECOMPONE_TRACE_RESULTS = '1'
+$env:RECOMPONE_VALIDATE_HEAP = '1'
+$env:RECOMPONE_INPUT_FILE = (Resolve-Path ../tools/recompone-v8/input-scripts/oilfield_match_smoke.txt).Path
+$env:RECOMPONE_STATE_TRACE_PATH = "$PWD/match.jsonl"
+$env:RECOMPONE_AUDIO_CAPTURE = "$PWD/match.wav"
+python -c "import subprocess,sys; f=open('match.log','wb'); subprocess.run([r'standalone\Vigilante8PC.exe',sys.argv[1]],stdout=f,stderr=subprocess.STDOUT,timeout=300)" $cue
+python ../tools/recompone-v8/check_rev1_run.py match.log match.jsonl --combat --audio match.wav
+```
+
+The game continuously runs after the fixture, so the test process stops at the time limit. A timeout alone is not a pass. Review the log for progression and any stalls. Use oilfield_physics_smoke.txt and --physics instead of --combat for the steering and braking checks. Use a fresh shell for normal play.
+
+The 2,238-tick physics capture verified active-low inputs at ticks 240, 360 and 480, increased horizontal speed during acceleration, rotation during steering, lower speed after braking, and collision pre/post callbacks. A separate match with heap validation recorded projectile creation, registration, hit, retirement and damage to both sides. A collision with a kind-2 vehicle occurred at tick 499. During an additional passive replay the AI attacked without player input. The existing audio checker passed 96.223 seconds of stereo 44.1 kHz PCM at -9.00 dBFS RMS with zero clipped samples at that checkpoint. These are behavioral smoke checks, not comparison with console output or subjective listening tests.
+
+One earlier match stopped advancing near tick 2557. The optional label sampler repeatedly reported PC 8001EB6C with RA 8001EF3C in the collision shape walk. The unknown-shape path branches back without advancing S1. The source of a possible bad shape pointer or tag is unconfirmed. No collision checks have been bypassed. A second run with different game RNG progressed beyond this point.
