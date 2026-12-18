@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vigilante 8 · Disc catalogue</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#121517;color:#edece6;font:15px system-ui;max-width:1580px;padding:3vw}
+header{border-top:5px solid #ffa458;padding-top:20px}h1{font-size:clamp(26px,4vw,52px);letter-spacing:-.05em;margin:8px 0}
+small,output{color:#ffa458;font:bold 13px monospace;letter-spacing:.08em}
+nav{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:20px 0}
+button,input,select{font:inherit;background:#24292b;color:inherit;padding:10px;border:1px solid #586164;border-radius:5px}
+button,select{cursor:pointer}button:disabled{opacity:.4}button:hover,a:hover{color:#ffa458}
+main{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:14px;margin:20px 0}
+article{padding:12px;background:#202527;border-radius:6px;line-height:1.7;overflow-wrap:anywhere}
+img{width:100%;height:156px;object-fit:contain;image-rendering:pixelated;background:#101214}
+a{color:#aadee0}code{display:block;color:#bbb;font-size:12px}p{color:#bfcbcc}details{margin:8px 0;font-size:13px}
+</style>
+<header><small>VIGILANTE 8 &nbsp; / &nbsp; PLAYSTATION</small><h1>Disc texture catalogue</h1>
+<p>Open an image for its native RGB pixels. The separate STP mask shows the PlayStation blend bit in white.</p></header>
+<nav><input type="search" placeholder="Search file, size or key" aria-label="Search">
+<select id="archive" aria-label="Archive"><option value="">All archives</option></select>
+<select id="kind" aria-label="Type"><option value="">All types</option></select>
+<select id="depth" aria-label="Depth"><option value="">All depths</option></select>
+<label><input id="unique" type="checkbox">Distinct images</label>
+<label><input id="shared" type="checkbox">Sequel matches</label></nav>
+<nav><button id="prev">← Previous</button><button id="next">Next →</button><output></output>
+<a href="inventory.json">Inventory JSON</a></nav><main></main>
+<script>
+const rows=/*DATA*/, get=s=>document.querySelector(s), size=60;
+let page=0;
+for(const [id,key] of [['archive','path'],['kind','kind'],['depth','bpp']]){
+ for(const v of [...new Set(rows.map(r=>r[key]))].sort())
+  get('#'+id).add(new Option(v+(id==='depth'&&v!=='RGB'?' bpp':''),v));
+}
+function render(){
+ const search=get('[type=search]').value.trim().toLowerCase(), seen=new Set();
+ const list=rows.filter(r=>{
+  if(['path','kind','bpp'].some((k,i)=>{const v=get(['#archive','#kind','#depth'][i]).value;return v&&String(r[k])!==v}))return false;
+  if(get('#shared').checked&&!r.matches.length)return false;
+  if(![r.path,r.key,r.width+'x'+r.height,r.kind].join(' ').toLowerCase().includes(search))return false;
+  if(get('#unique').checked&&seen.has(r.sha))return false;
+  seen.add(r.sha);return true;
+ });
+ const start=page*size, root=get('main');root.replaceChildren();
+ get('#prev').disabled=!page;get('#next').disabled=start+size>=list.length;
+ get('output').textContent=list.length?(start+1)+'–'+Math.min(list.length,start+size)+' / '+list.length+' · '+seen.size+' distinct':'No matches';
+ for(const r of list.slice(start,start+size)){
+  const card=document.createElement('article');
+  const add=(tag,text)=>{const el=document.createElement(tag);el.textContent=text;card.append(el);return el};
+  const link=add('a',''), img=new Image();link.href=img.src='png/'+r.sha+'.png';img.alt=r.path+' '+r.slot;link.append(img);
+  add('code',r.path);add('b',r.kind+(r.bank==null?'':' B'+r.bank)+' · '+r.slot+' / '+r.width+'×'+r.height+' · '+(r.bpp==='RGB'?'RGB':r.bpp+' bit'));
+  add('code',r.missing?r.missing+' unresolved texels (magenta)':r.key);if(r.bpp!=='RGB')add('a','STP mask').href='stp/'+r.sha+'.png';
+  const more=add('details',''),summary=document.createElement('summary');
+  summary.textContent='Source · '+r.matches.length+' sequel matches';more.append(summary);
+  more.append('Byte '+r.offset+' · Groups '+(r.groups.join(', ')||'—'));
+  for(const m of r.matches){more.append(document.createElement('br'),m.join(' '))}
+  root.append(card);
+ }
+}
+get('#prev').onclick=()=>{page--;render()};get('#next').onclick=()=>{page++;render()};
+document.querySelectorAll('input,select').forEach(e=>e.oninput=()=>{page=0;render()});render();
+</script></html>
