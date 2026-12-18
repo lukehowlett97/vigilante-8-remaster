@@ -78,14 +78,50 @@ The inputs and modes matched throughout. The final pair had identical recorded p
 
 Copy tools/recompone-v8/compare_oilfield.html alongside screenControl.png and screenTest.png and open it locally. The viewer defaults to synchronized side-by-side views. Use Wipe view for full-width inspection. Both inputs are Enhanced captures from gameplay poll 300. In this pair all pixels in the upper-right rectangle x=1748–1857, y=0–504 were identical. The gap survives disabling replacements. Inspect the backdrop coverage separately from the jagged terrain boundary.
 
-## Oil Fields release sequence
+## Game-wide workflow
 
-Keep the art scope to Oil Fields and the Clydesdale until this slice meets the following checks.
+The earlier Oil Fields comparison is historical. Use all ten original retail arenas and the full vehicle roster as the scope. The frozen playable tag and the separate stability launcher remain independent of this work.
 
-1. Compare 4:3 and 16:9 at fixed camera positions across a full turn. Fill the backdrop and terrain edges without stretching the centre or moving HUD targets.
-2. Track the same ground cells across lighting and distance changes. Verify original palette response, road joins and fallback behavior.
-3. Establish repeatable control runs, then compare inputs, RNG, vehicle states, collisions and results with presentation changes toggled.
-4. Complete the Oil Fields environment pass. Review refinery structures, animated rigs, props, roads, skyline and destructible stages together.
-5. Test a higher-detail display mesh on Clyde, retaining the native collision, damage, wheel and weapon transforms.
-6. Add lighting, shadows, reflections and particle presentation one feature at a time. Review gameplay readability and frame pacing.
-7. Package the verified workflow into a repeatable import, validation and rollback process before expanding to other arenas.
+From the checkout root in PowerShell with Pillow installed, choose new paths outside Git for generated files. Use the Rev 1 build procedure in REV1_BUILD.md. Keep the executable, its dependencies and any saves in a separate test folder.
+
+```powershell
+$cue = 'C:\Games\Vigilante 8\Vigilante 8.cue'
+$pack = "$env:TEMP\V8WorldPack"
+python tools/recompone-v8/build_remaster_pack.py $cue $pack
+$env:RECOMPONE_GRAPHICS_PRESET = 'Enhanced'
+$env:RECOMPONE_TEXTURE_PACK_DIR = $pack
+$env:RECOMPONE_TRACE_BACKDROP_COVERAGE = '1'
+$env:RECOMPONE_TRACE_TERRAIN_ATLAS_FRAGMENTS = '1'
+$env:RECOMPONE_TRACE_VEHICLE_TEXTURE_REPLACEMENTS = '1'
+$env:RECOMPONE_TRACE_MESHES = '1'
+$exe = 'build-rev1/standalone/Vigilante8PC.exe'
+$maps = 'oil_fields,valley_farms,casino_city,ski_resort,sand_factory,canyonlands,hoover_dam,ghost_town,aircraft_graveyard,secret_base'
+python tools/recompone-v8/run_reference_soak.py --exe $exe --cue $cue --maps $maps --seconds 14 --entry-timeout 100 --continue-on-failure --output "$env:TEMP\V8WorldSoak"
+python tools/recompone-v8/check_remaster_soak.py "$env:TEMP\V8WorldSoak"
+python tools/recompone-v8/index_rev1_meshes.py $cue "$env:TEMP\V8MeshIndex.json" --trace "$env:TEMP\V8WorldSoak\01_arcade_oil_fields.stderr.log"
+```
+
+Close the test shell to discard these environment settings. The checker also accepts several campaign folders. It exits 0 for complete passing evidence, 1 for errors and 2 for missing runs. Use --maps followed by space-separated arena keys for a subset. The checker expects the listed traces in one-player widescreen gameplay. Validate split-screen separately. Run test_remaster.py with Pillow for offline checks. Run test_panorama_gl.py with ModernGL and Mesa EGL on Linux for a CPU-only test of the actual GLSL primitive shaders.
+
+### Texture identity and lighting
+
+The builder reads XOBF slots and authored UV bounds from COMMON, selector and terrain archives. XBGM panoramas, XRTP roads and XBMP atlases remain separate. Add --classic with a local format-3 donor directory to reuse matched regions. Terrain comparison requires matching original color words including STP even when palette indices differ. The local 4× fallback filters RGB and samples STP separately. It adds no authored detail. For art iteration, use report.json to identify backing files and manifest.json to inspect sharing before changing a DDS. Keep dimensions, crop boundaries, neighboring regions and native cutouts intact. Never commit generated packs.
+
+The disc-only and donor-assisted builds produced byte-identical manifests with 11,424 region keys and ten native atlases. The donor run used 330 donor and 1,091 local backings. The disc-only run generated all 1,421 locally. Two road records with short palettes and 33 conflicting crops were withheld. The large combined GPU atlas measured 9216 × 9216, so check hardware limits and memory before distribution.
+
+The indexedGround option lets ordinary alpha-tested 8-bit ground cells use the terrain palette transform. It requires an exact index hash for a 48-square cell or 24-square quadrant in one atlas. It preserves the draw's original material and leaves ambiguous atlas matches unresolved. The approximation uses channel scale and bias. Nonlinear palette effects still need visual review.
+
+### Findings and remaining tests
+
+Seven 14-second Arcade runs passed the overlay, heartbeat, audio, framebuffer, vehicle-hit and lighting checks. Slick Clyde ran Oil Fields, Valley Farms, Casino City and Ski Resort. Sheila ran Canyonlands, Hoover Dam and Ghost Town. Aircraft Graveyard and Sand Factory had partial traces. Secret Base had no result. The completed runs had 329–536 unique vehicle hits each and many unmatched keys. These figures do not measure visible surface area. The tests do not establish deterministic gameplay equivalence, a full match or extended stability.
+
+All 6,139 logged panorama spans covered both edges. The geometry trace cannot reveal clamped texture samples. Earlier control and indexed Oil Fields captures had constant color along x=1770–1839 at y=50, 150, 250 and 310. Deferred sky triangles now flag extended full-page U ranges for horizontal repetition. Native texture taps wrap within the page and DDS coordinates wrap within their region. Software GL confirmed two repeating borders and an unchanged central strip on synthetic data. Verify the compiled change on hardware at both edges through a full turn, with and without DDS, before promotion.
+
+### Display geometry and effects
+
+V8Compat.TraceMeshRenderPre reads a mesh at A0, matrix at A1 and object at S0. It follows object parents to classify vehicles. TraceMeshRenderPost registers packet ranges using the live buffer. The indexer reproduces MeshVertexHash over eight bytes per vertex including padding and compares vertex, polygon and texture counts. Of 2,202 EXP groups, 1,725 had unique static signatures. The remaining 477 shared 141 signatures. Extra normal count, shift and extent fields only raised unique groups to 1,728. Existing captures lacked V8Mesh records. Verify live hashes before selecting replacements. The runtime logs the first observation per mesh address, so reuse across loads and animation needs further instrumentation.
+
+1. Capture transforms and group ownership in a read-only render list scoped by viewport, model, part and frame. Verify wheel, suspension, damage, LOD and destructible transitions. Draw a substitute only after identifying every packet it replaces. Preserve native collision shapes, object flags, AI, terrain heights, emitter lifetime and simulation timing.
+2. Treat XBGM as a repeating cylindrical strip. The 256 × 92 sources have 1024 × 368 backings. Author seamless panoramas with matching horizon and fog color. A six-face cubemap needs additional art and camera orientation. Test environment reflections first on identified vehicle-reflection faces, respecting glass and STP.
+3. Use recovered normals and read-only light positions on identified replacement meshes. Start with bounded headlight and explosion lights. Test contact shadows against terrain before attempting shadow maps. Shadow maps need stable world-space casters and receivers across each viewport. Exclude transparent sprites and the HUD.
+4. Drive visual particles from copied events with their own budget and random stream. Keep original particle objects, damage and audio authoritative. Test fill rate and visibility in split-screen. Continue the clock and reproducibility checks above before decoupling rendering.
