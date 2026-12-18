@@ -141,3 +141,29 @@ python tools/recompone-v8/build_remaster_pack.py $cue "$env:TEMP\V8ArtPack" --ar
 Use a fresh output folder. The builder prioritizes supplied PNGs, then compatible --classic donors if supplied, then the local filter. World, sky and route PNGs accept 2×, 4× or 8× along both axes with a maximum dimension of 4096. Terrain atlases stay at 4× because the largest cell determines the mip allocation for all arenas. A 256×92 sky can therefore use a 2048×736 painted strip. Only RGB is imported. Original STP flags are restored per texel. Incorrect dimensions, duplicate paths, external links and unknown keys fail the build. A failed output folder may be incomplete. Only deploy a successful pack. Keep all generated packs and game artwork outside Git.
 
 The offline integration test used three temporary solid-color PNGs at 2×, 4× and 8×. All 11,424 entry keys, source labels and the ten terrain index records were unchanged. All 19 regions referencing the 2× backing and the one 8× sky entry were rescaled. The three output STP planes matched the native masks. These fixtures are excluded from the Windows preview.
+
+### 2026 material preview
+
+Use Python with NumPy and Pillow. Start with the unmodified format-3 pack
+from build_remaster_pack.py. Choose a fresh output outside the checkout.
+
+```powershell
+python tools/recompone-v8/build_materials_2026.py $pack "$env:TEMP\V8Materials2026"
+python tools/recompone-v8/test_materials_2026.py
+```
+
+The compiler bakes seeded cloud lighting, stars for Casino City, aggregate
+and vegetation detail, snow shading, local contrast and vehicle contour
+highlights into the existing BGRA8 DDS layout. Material selection uses
+source bank labels and pixel colors. Authored PNG overrides marked in the
+source report pass through unchanged. Retain the original pack for rebuilds.
+Copy the completed output as pack beside the Quest Fix build in a separate
+folder. Keep all local assets and captures outside Git.
+
+The Dec 18 donor-assisted pack changed 1,415 of 1,421 files. An offline
+comparison verified identical DDS headers, STP bytes, RGB zero masks and
+manifest. The control and 2026 Oil Fields replays both completed poll 1350
+on the RX 6600 XT. Enhanced captures at gameplay poll 300 show the changed
+sky and ground. Both have a flat upper sky band. The 2026 run matched
+505/547 unique terrain queries. This measures lookups, not screen area.
+Other arenas, extended play and split screen remain unverified with this pack.
