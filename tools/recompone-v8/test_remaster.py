@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from build_remaster_pack import backing, enhance
+from build_remaster_pack import artwork, backing, enhance
 from check_remaster_soak import audit, inspect_run
 from index_rev1_meshes import match_trace, signature, vertex_hash
 
@@ -35,6 +35,22 @@ class MeshTests(unittest.TestCase):
 
 
 class PackTests(unittest.TestCase):
+    def test_authored_rgb_keeps_native_stp(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / 'world.png'
+            src = Image.new('RGBA', (2, 1))
+            src.putdata([(8, 0, 0, 0), (0, 0, 0, 255)])
+            for scale in (2, 4, 8):
+                Image.new('RGBA', (2*scale, scale), (12, 34, 56, 70)).save(path)
+                result = artwork(path, src, 'world')
+                self.assertEqual(result.getpixel((0, 0)), (12, 34, 56, 0))
+                self.assertEqual(result.getpixel((scale, 0)), (12, 34, 56, 255))
+            with self.assertRaises(ValueError):
+                artwork(path, src, 'terrain')
+            Image.new('RGB', (16, 7)).save(path)
+            with self.assertRaises(ValueError):
+                artwork(path, src, 'sky')
+
     def test_stp_and_zero(self):
         src = Image.new('RGBA', (3, 1))
         src.putdata([(0, 0, 0, 0), (220, 80, 40, 0), (40, 80, 220, 255)])

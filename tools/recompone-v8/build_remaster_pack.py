@@ -83,7 +83,33 @@ def regions(model):
         yield slot.index, pack['decode_texture'](slot), boxes[slot.index]
 
 
-def build(cue, output, classic=None):
+def artwork(path, image, folder):
+    """Use only authored RGB. The guest texture supplies STP and cutout semantics."""
+    with Image.open(path) as png:
+        scale, extra = divmod(png.width, image.width)
+        allowed = (4,) if folder == 'terrain' else (2, 4, 8)
+        if (png.format != 'PNG' or png.is_animated or max(png.size) > 4096 or
+                scale not in allowed or extra or png.height != image.height * scale):
+            raise ValueError(f'{path}: expected static PNG at {allowed} times {image.size}, max 4096')
+        rgb = png.convert('RGB')
+    rgb.putalpha(image.getchannel('A').resize(rgb.size, Image.Resampling.NEAREST))
+    return rgb
+
+
+def build(cue, output, classic=None, art=None):
+    overrides = {}
+    if art is not None:
+        if not art.is_dir():
+            raise ValueError(f'Missing artwork directory {art}')
+        for path in sorted(art.rglob('*')):
+            if path.suffix.lower() != '.png' or not path.is_file():
+                continue
+            name = path.relative_to(art).with_suffix('.dds').as_posix().lower()
+            if name in overrides or not path.resolve().is_relative_to(art.resolve()):
+                raise ValueError(f'Duplicate or external override {path}')
+            overrides[name] = path
+        if not overrides:
+            raise ValueError(f'No PNGs under {art}')
     old = {}
     if classic:
         old = json.loads((classic / 'manifest.json').read_text(encoding='utf-8-sig'))
@@ -96,20 +122,29 @@ def build(cue, output, classic=None):
     sources, counts, methods = defaultdict(set), Counter(), {}
     ambiguous, full = set(), set()
 
+    scales = {}
+
     def save(image, record, folder):
         filename = f'images/{folder}/{key(image)}.dds'
         if filename not in methods:
             target = output / filename
             target.parent.mkdir(parents=True, exist_ok=True)
-            hi = backing(classic, record, image)
-            methods[filename] = 'classic' if hi else 'local'
-            (hi or enhance(image)).save(target, format='DDS')
+            if filename in overrides:
+                hi = artwork(overrides[filename], image, folder)
+                methods[filename] = 'authored'
+            else:
+                hi = backing(classic, record, image)
+                methods[filename] = 'classic' if hi else 'local'
+                hi = hi or enhance(image)
+            scales[filename] = hi.width // image.width
+            hi.save(target, format='DDS')
         return filename
 
     def add(label, image, boxes=(), folder='world'):
         counts[label] += 1
         identity = key(image)
         filename = save(image, lookup.get(identity), folder)
+        scale = scales[filename]
         bounds = (0, 0, *image.size)
         for rect in [bounds, *sorted(boxes - {bounds} if boxes else [])]:
             x, y, r, b = rect
@@ -117,7 +152,8 @@ def build(cue, output, classic=None):
                 continue
             k = identity if rect == bounds else key(image.crop(rect))
             sources[k].add(label)
-            entry = dict(key=k, image=filename, x=4*x, y=4*y, width=4*(r-x), height=4*(b-y))
+            entry = dict(key=k, image=filename, x=scale*x, y=scale*y,
+                         width=scale*(r-x), height=scale*(b-y))
             if rect == bounds:
                 full.add(k)
                 entries[k] = entry
@@ -161,9 +197,12 @@ def build(cue, output, classic=None):
         del entries[k]
     if len(atlases) != 10:
         raise ValueError('Expected ten retail terrain atlases')
+    unused = sorted(overrides.keys() - methods.keys())
+    if unused:
+        raise ValueError(f'Unrecognized artwork paths (first five): {unused[:5]}')
     manifest = dict(format=3, indexedGround=True, worldTrueColor=True, terrainAtlases=atlases,
                     entries=list(entries.values()), sources={k: sorted(sources[k]) for k in entries})
-    report = dict(records=counts, skipped=skipped, methods=methods, ambiguous=sorted(ambiguous-full))
+    report = dict(records=counts, skipped=skipped, methods=methods, scales=scales, ambiguous=sorted(ambiguous-full))
     for filename, data in [('report', report), ('manifest', manifest)]:
         (output / (filename + '.json')).write_text(json.dumps(data, sort_keys=True), encoding='utf8')
     print(sum(counts.values()), 'records,', len(entries), 'regions,', len(atlases), 'atlases,',
@@ -175,4 +214,5 @@ if __name__ == '__main__':
     parser.add_argument('cue', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--classic', type=Path, help='Optional local format-3 donor pack')
+    parser.add_argument('--art', type=Path, help='PNG overrides mirroring images/<folder>/<key>.dds')
     build(**vars(parser.parse_args()))
