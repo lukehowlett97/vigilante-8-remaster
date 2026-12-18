@@ -250,6 +250,13 @@ def generate(cue):
     for p in (0x168,0x6a4,0x6a8,0x6ac,0x6bc,0x7d0,0x7d4):
         require(p in gp, f'unresolved GP offset {p:X}')
     require(len(cfg['patches'])==96, 'upstream patch inventory changed')
+    # The ground wedge and far panorama are separate from the object BSP.
+    require(0x60c in gp and 0x6d8 in gp, 'missing display globals')
+    for address, owner, scope in [('800290B4', 'V8Compat', 'WideObjectFrustum'),
+                                  ('80029750', 'Rev1Overlay', 'Sky')]:
+        for mode, prefix in [('pre', 'Begin'), ('post', 'End')]:
+            cfg['patches'].append(dict(overlay='main', address=address, mode=mode,
+                target=f'RecompOne.Runtime.Sdk.{owner}.{prefix}{scope}'))
     for patch in cfg['patches']:
         k,p = patch['overlay'],int(patch['address'],16)
         q,kind = a['candidate'](k,p)
@@ -329,7 +336,7 @@ def generate(cue):
         addresses[p]=q
     dump(GEN/'profile.json',dict(gp={f'{p:X}':f'{q:X}' for p,q in sorted(gp.items())},
           addresses={f'{p:X}':f'{q:X}' for p,q in sorted(addresses.items())}))
-    for file in (compiler,sdk/'V8Compat.cs',sdk/'LibCd.cs',sdk/'V8ArenaRegistry.cs'):
+    for file in (compiler,sdk/'Rev1Overlay.cs',sdk/'V8Compat.cs',sdk/'LibCd.cs',sdk/'V8ArenaRegistry.cs'):
         text=file.read_text(encoding='utf-8-sig')
         def change(m):
             p=int(m[2],16)
