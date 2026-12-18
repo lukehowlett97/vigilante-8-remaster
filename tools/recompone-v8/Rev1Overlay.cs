@@ -27,6 +27,57 @@ public static class Rev1Overlay
         c.V0 = address;
     }
 
+    // FUN_800251fc initializes two adjacent banks of 1152 G3 packets.
+    // DrawOTag consumes the previous single-view chain synchronously. For
+    // wide ground use both banks, keeping the original OT and packet order.
+    const uint GroundBase = 0x80092220u;
+    const uint GroundCursor = 0x1F800014u;
+    const uint BankBytes = 1152 * 28;
+    static bool wideGround, lastLod, reportedSpill;
+    static uint bankOffset;
+
+    public static void BeginGround(CpuContext c, IMemory m)
+    {
+        wideGround = ConfigManager.View.HighResolution3D && GpuHle.GameplayActive &&
+            GpuHle.WideAspect > GpuHle.BaseAspect + 0.001f &&
+            m.ReadU32(c.GP + 0x10u) == 0;
+        if (wideGround) V8Compat.BeginWideObjectFrustum(c, m);
+    }
+
+    public static void BeginTerrainLod(CpuContext c, IMemory m)
+    {
+        if (!wideGround) return;
+        lastLod = c.A0 == 2;
+        if (c.A0 != 0) return;
+        uint bank = m.ReadU32(c.GP + 0x4u);
+        bankOffset = bank * BankBytes;
+        if (bank > 1 || m.ReadU32(GroundCursor) != GroundBase + bankOffset)
+            throw new InvalidDataException("Unexpected Rev 1 terrain packet layout");
+        m.WriteU32(GroundCursor, GroundBase);
+    }
+
+    public static void EndTerrainLod(CpuContext c, IMemory m)
+    {
+        if (!wideGround) return;
+        uint cursor = m.ReadU32(GroundCursor);
+        uint used = cursor - GroundBase;
+        if (used > 2 * BankBytes || used % 28 != 0)
+            throw new InvalidDataException($"Invalid terrain packet cursor {cursor:X8}");
+        if (used > BankBytes && !reportedSpill)
+        {
+            reportedSpill = true;
+            Console.Error.WriteLine($"[Rev1Terrain] using both banks, {used / 28}/2304 G3 packets");
+        }
+        // FUN_800290d8 subtracts the original bank base for its statistics.
+        if (lastLod) m.WriteU32(GroundCursor, cursor + bankOffset);
+    }
+
+    public static void EndGround(CpuContext c, IMemory m)
+    {
+        if (wideGround) V8Compat.EndWideObjectFrustum(c, m);
+        wideGround = false;
+    }
+
     // FUN_80029750 prepends two panorama packets and a backdrop to the far
     // ordering table bucket. Tag only this invocation's new packet chain.
     static uint skyBucket, previousHead;

@@ -179,3 +179,31 @@ quest_continue, a delayed Cross at stage poll 90, gameplay with mode 0
 and moving coordinates, then pause_quit. Inspect the briefing capture.
 The Enhanced Chassey Blue test on Ski Resort reached these stages and
 completed at poll 2020. This test does not exercise ending movies.
+
+### Rev 1 widescreen terrain regression
+
+The Ski Resort crash reproduced after tick 2280. A memory watch showed
+8002623c writing a G3 tag (060A2A20) to physical A2FD0, the first word
+after the second G3 bank. The later bad address came from a corrupted
+marker count. In single-view Enhanced widescreen, start the three ground
+LODs at the first bank initialized by 800251fc. DrawOTag consumes the
+previous chain synchronously. Restore the offset for the original usage
+calculation. Split screen retains the native ground width. The cursor
+check runs after each LOD and cannot prevent an arbitrary oversized write
+within that LOD. Recheck capacity if widening beyond the tested 16:9.
+
+Use isolated run directories with RECOMPONE_INPUT_FILE pointing to the
+fixture, RECOMPONE_SOAK_HEARTBEAT_TICKS=120, RECOMPONE_UNTHROTTLED=1,
+RECOMPONE_DISABLE_LIVE_INPUT=1 and RECOMPONE_VALIDATE_HEAP=1. Capture
+stdout and stderr together. Set RECOMPONE_SCRIPT_EXIT_AFTER_POLLS=2020
+for quest_rev1_smoke.txt. For Slick Clyde insert 5+2=RIGHT immediately
+under [choose_player]. For Arcade use the run_reference_soak.py Ski Resort
+fixture for Slick Clyde with --seconds 14, target character and location
+set accordingly, Enhanced at 16:9, RECOMPONE_DETERMINISTIC_GAME_RNG_SEED=1998
+and RECOMPONE_SCRIPT_EXIT_AFTER_POLLS=4700. Routes can vary. Run
+
+    python tools/recompone-v8/check_rev1_transitions.py --quest blue.log clyde.log --ski ski1.log ski2.log ski3.log
+
+Three Arcade runs reached sample 3960 and exited normally. Two logged
+first crossings at 1165 and 1203 packets against a previous limit of
+1152. Enhanced Quest passed with both drivers and Original with Blue.

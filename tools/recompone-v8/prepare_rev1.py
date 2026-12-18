@@ -252,7 +252,8 @@ def generate(cue):
     require(len(cfg['patches'])==96, 'upstream patch inventory changed')
     # The ground wedge and far panorama are separate from the object BSP.
     require(0x60c in gp and 0x6d8 in gp, 'missing display globals')
-    for address, owner, scope in [('800290B4', 'V8Compat', 'WideObjectFrustum'),
+    for address, owner, scope in [('800290B4', 'Rev1Overlay', 'Ground'),
+                                  ('800289D8', 'Rev1Overlay', 'TerrainLod'),
                                   ('80029750', 'Rev1Overlay', 'Sky')]:
         for mode, prefix in [('pre', 'Begin'), ('post', 'End')]:
             cfg['patches'].append(dict(overlay='main', address=address, mode=mode,
@@ -339,7 +340,7 @@ def generate(cue):
     # Absolute SDK data and BSS anchors, checked against the pinned boot image.
     for p in (0x80065308,0x8006531c,0x8006531d):
         addresses[p]=p+0x1160
-    for p in (0x800738a0,0x8006f6e0,0x8006f6f4,0x8006f6fc,0x8008f020,0x800911a0,
+    for p in (0x80092220,0x800738a0,0x8006f6e0,0x8006f6f4,0x8006f6fc,0x8008f020,0x800911a0,
               0x80065b54,0x80065b55,0x80065b56,0x80065b08,0x80065b09,0x80065b0a,
               0x80065afc,0x80065b30,0x80065930,0x80065c04,0x80065be8):
         addresses[p]=p+0x11b0
