@@ -14,6 +14,9 @@ def inspect_run(row, text):
     expected = ARENA_BY_KEY[row['arena']].overlay
     atlas = 'terrain/' + expected.lower() + '.exp'
     errors = []
+    for marker in ('[Fatal]', 'rejected malformed gameplay OT packet', 'unmapped call'):
+        if marker.lower() in text.lower():
+            errors.append(marker)
     if not row['passed']:
         errors.append(row['reason'])
     if (not row['overlay_seen'] or not row['audio_ready'] or not row['character_seen']

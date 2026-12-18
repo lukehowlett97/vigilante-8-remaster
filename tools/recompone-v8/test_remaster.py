@@ -70,7 +70,8 @@ class AuditTests(unittest.TestCase):
                 'size=48x48 rect=1 scale=1 bias=0 indexHash=abcd\n')
         good = trace + tile + tile.replace('scale=1', 'scale=0.5')
         self.assertFalse(inspect_run(row, good)['errors'])
-        for bad in ['', trace + tile*2, good.replace('covered=1', 'covered=0'),
+        for bad in ['', good + '[Fatal]', good + 'rejected malformed gameplay OT packet',
+                    trace + tile*2, good.replace('covered=1', 'covered=0'),
                     good.replace('skiresrt.exp', 'wrong.exp'), good.replace('vehicle hit', 'vehicle miss')]:
             self.assertTrue(inspect_run(row, bad)['errors'])
 
