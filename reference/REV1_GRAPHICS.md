@@ -73,3 +73,19 @@ The inputs and modes matched throughout. The final pair had identical recorded p
 3. **Lighting.** Existing COLS and SUNA data, vertex colors and distance CLUTs carry lighting. Other maps contain LGHT records with per-object attenuation. Oil Fields has no equivalent set of placed LGHT records in this scan. Start with a reversible per-draw tint or emissive mask for identified refinery lights. Dynamic headlights and explosions need reliable positions and normals. Use already captured transforms and read-only events. If material or depth is ambiguous, leave the draw alone. A general physical lighting model would require architectural work beyond this prototype.
 4. **Shadows and particles.** The Enhanced shader softens edges of classified shadow quads using barycentric derivatives. It already treats contours and particle blends separately. Test vehicle contact shadow softness before considering a depth pass. A real shadow map requires coherent world-space casters, terrain receivers and transparent exclusions. For dust and smoke, use render-only sprites driven by copied spawn and velocity samples, a separate visual RNG and a capped budget per viewport. Keep PS1 particle pool, hitboxes, AI visibility, audio and damage authoritative. Never let an effect allocate a gameplay object.
 5. **Frame rate.** Host/FrameClock.cs targets 60 Hz. Runtime.PresentFrame presents, ends projection tracking, resets frame GTE correlation, attaches audio and throttles. The tests observed gameplay ticks and frame heartbeats advancing together. Turning off throttling accelerates simulation. It does not implement independent rendering. First profile CPU, GPU and readback costs. A safe high-refresh experiment keeps the original update, pad, CD, SPU and VBlank cadence and re-presents immutable snapshots. Interpolate only stable transforms when object identity, camera and viewport agree. Snap on spawn, destruction, teleports, damage swaps and menus. Exclude HUD, ordering-table side effects and VRAM feedback. Check wall-clock speed, collision ticks, results and audio sync. No interpolation is implemented here.
+
+## Comparing the captured frames
+
+Copy tools/recompone-v8/compare_oilfield.html alongside screenControl.png and screenTest.png and open it locally. The viewer defaults to synchronized side-by-side views. Use Wipe view for full-width inspection. Both inputs are Enhanced captures from gameplay poll 300. In this pair all pixels in the upper-right rectangle x=1748–1857, y=0–504 were identical. The gap survives disabling replacements. Inspect the backdrop coverage separately from the jagged terrain boundary.
+
+## Oil Fields release sequence
+
+Keep the art scope to Oil Fields and the Clydesdale until this slice meets the following checks.
+
+1. Compare 4:3 and 16:9 at fixed camera positions across a full turn. Fill the backdrop and terrain edges without stretching the centre or moving HUD targets.
+2. Track the same ground cells across lighting and distance changes. Verify original palette response, road joins and fallback behavior.
+3. Establish repeatable control runs, then compare inputs, RNG, vehicle states, collisions and results with presentation changes toggled.
+4. Complete the Oil Fields environment pass. Review refinery structures, animated rigs, props, roads, skyline and destructible stages together.
+5. Test a higher-detail display mesh on Clyde, retaining the native collision, damage, wheel and weapon transforms.
+6. Add lighting, shadows, reflections and particle presentation one feature at a time. Review gameplay readability and frame pacing.
+7. Package the verified workflow into a repeatable import, validation and rollback process before expanding to other arenas.

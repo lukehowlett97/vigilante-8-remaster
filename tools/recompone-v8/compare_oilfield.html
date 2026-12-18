@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oil Fields • Texture comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:2.5vw;background:#131617;color:#f4eee1;font:16px system-ui}header,nav,figcaption{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header{justify-content:space-between}h1{letter-spacing:-.04em;margin:0;font-size:clamp(28px,3vw,50px)}small{font:600 14px monospace;color:#ffc264}button{font:inherit;color:inherit;border:1px solid #52595c;border-radius:6px;background:#222629;padding:9px 14px;cursor:pointer}button[aria-pressed=true]{color:#151616;background:#ffc264;border-color:#ffc264}button:hover{border-color:#ffc264}nav{margin:22px 0}#toggle{margin-left:auto}main{display:grid;grid-template-columns:1fr 1fr;gap:12px}figure{margin:0;min-width:0}figcaption{padding:12px 0;font-weight:600}section{overflow:hidden;position:relative;aspect-ratio:1858/1045;background:#101213}img{width:100%;display:block;transform-origin:0 0;position:absolute;pointer-events:none}main.wipe{display:block;position:relative}main.wipe figure+figure{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut,50%))}main.wipe figure+figure figcaption{justify-content:flex-end}main.wipe:after{content:'';position:absolute;left:var(--cut,50%);top:46px;bottom:0;width:2px;background:#ffc264}input{width:100%;accent-color:#ffc264}p{color:#bcc6c7;line-height:1.5}a{color:#f4eee1}#pair{touch-action:pan-y}
+</style>
+<header><h1>Oil Fields</h1><small>USA REV 1 &nbsp; / &nbsp; SLICK CLYDE &nbsp; / &nbsp; POLL 300</small></header>
+<nav aria-label="Inspect a detail"><button data-view="1,0,0" aria-pressed="true">Full frame</button><button data-view="4,925,770">Vehicle</button><button data-view="3,1290,842">Road</button><button data-view="4,1620,868">Ground</button><button data-view="3,1650,362">Right edge</button><button id="toggle" aria-pressed="false">Wipe view</button></nav>
+<main id="pair">
+<figure><figcaption><small>A</small> Enhanced control</figcaption><section><img src="screenControl.png" alt="Oil Fields without the replacement pack"></section></figure>
+<figure><figcaption><small>B</small> Texture preview</figcaption><section><img src="screenTest.png" alt="Oil Fields with road, terrain and Clydesdale textures"></section></figure>
+</main>
+<input hidden aria-label="Comparison divider" type="range" min="0" max="100" value="50">
+<p id="note">Both captures use the Enhanced renderer. Select a detail to magnify both views together.</p>
+<p><a href="screenControl.png">Original control PNG</a> &nbsp; · &nbsp; <a href="screenTest.png">Original preview PNG</a></p>
+<script>
+const get=s=>document.querySelector(s),main=get('main'),bar=get('input'),btn=get('#toggle');
+const notes=['Both captures use the Enhanced renderer. Select a detail to magnify both views together.','Compare the spare wheel, rear stripes and bumper.','Follow the boundary between the road surface and dirt.','Compare texture detail in the foreground and the transition to distant ground.','Both captures have a vertical break in the sky at x = 1748.'];
+const views=[...document.querySelectorAll('[data-view]')];
+views.forEach((v,i)=>v.onclick=()=>{
+ views.forEach(b=>b.setAttribute('aria-pressed',b===v));
+ const [z,x,y]=v.dataset.view.split(',').map(Number);
+ const shift=(p,n)=>Math.min(0,Math.max(1-z,.5-z*p/n))*100;
+ for(const image of document.images)image.style.transform='translate('+shift(x,1858)+'%,'+shift(y,1045)+'%) scale('+z+')';
+ get('#note').textContent=notes[i];
+});
+btn.onclick=()=>{const wipe=main.classList.toggle('wipe');bar.hidden=!wipe;btn.setAttribute('aria-pressed',wipe);btn.textContent=wipe?'Side by side':'Wipe view'};
+bar.oninput=()=>main.style.setProperty('--cut',bar.value+'%');
+main.onpointerdown=e=>{if(!bar.hidden){main.setPointerCapture(e.pointerId);move(e)}};
+function move(e){const r=main.getBoundingClientRect();bar.value=100*(e.clientX-r.left)/r.width;bar.oninput()}
+main.onpointermove=e=>{if(main.hasPointerCapture(e.pointerId))move(e)};
+</script></html>
