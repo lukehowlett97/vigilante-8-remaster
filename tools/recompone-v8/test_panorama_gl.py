@@ -1,4 +1,4 @@
-"""CPU-only GLSL regression for extended sky UVs. Requires ModernGL and Mesa EGL."""
+"""CPU-only GLSL regressions for sky, world textures and terrain. Requires ModernGL and Mesa EGL."""
 import os
 import struct
 import unittest
@@ -35,24 +35,58 @@ class PanoramaTest(unittest.TestCase):
                                 uReplacementAtlas=1, uReplacementAtlasSize=(1024, 1)).items():
             cls.program[name].value = value
 
-    def draw(self, wrap, replacement, smooth):
+    def draw(self, wrap, replacement, smooth, *, true_color=0, world=0, mip=False,
+             mipmaps=0, modulation=128, bias=0.0):
+        self.program['uTrueColor'].value = true_color
+        if 'uWorldTrueColor' in self.program:
+            self.program['uWorldTrueColor'].value = world
+        self.program['uTextureMipmaps'].value = mipmaps
+        mip_rect = (0, 0, 8, 8) if mip else (0, 0, 0, 0)
         self.program['uTextureSmoothing'].value = smooth
         flags = 0x100 | (wrap << 25)
         rect = (0, 0, 1024, 1) if replacement else (0, 0, 0, 0)
-        vertices = b''.join(struct.pack('=2f3i19f', x, y, 0x808080, 0, flags,
+        vertices = b''.join(struct.pack('=2f3i26f', x, y, modulation * 0x010101, 0, flags,
                                         x-64, 0, 1, 100, 0.5, 0, 0, 0, 0, 0, 255, 0,
-                                        *rect, 1, 1, 1)
+                                        *rect, 1, 1, 1, bias, 0, 0, *mip_rect)
                             for x, y in [(0, 0), (WIDTH, 0), (0, 1), (WIDTH, 1)])
         buf = self.ctx.buffer(vertices)
-        vao = self.ctx.vertex_array(self.program, [(buf, '2f 3i 4f 4f 4f 4f 3f',
+        vao = self.ctx.vertex_array(self.program, [(buf, '2f 3i 4f 4f 4f 4f 3f 3f 4f',
             'inPos', 'inPacketWords', 'inUvWDepth', 'inRasterBary', 'inUvBounds',
-            'inReplacementRect', 'inReplacementScale')])
+            'inReplacementRect', 'inReplacementScale', 'inReplacementBias', 'inTerrainMipRect')])
         self.frame.clear()
         vao.render(moderngl.TRIANGLE_STRIP)
         result = self.frame.read(components=3)
         vao.release()
         buf.release()
         return [result[i:i+3] for i in range(0, len(result), 3)]
+
+    def test_world_color(self):
+        def ramp(**options):
+            return self.draw(False, True, 0, true_color=1, **options)[64:320]
+
+        self.assertEqual(len({p[1] for p in ramp()}), 32)
+        improved = ramp(world=1)
+        self.assertGreater(len({p[1] for p in improved}), 240)
+        self.assertEqual(improved[100][0], 80)
+        self.assertEqual(ramp(world=1, modulation=64)[100][0], 40)
+        self.assertEqual(self.draw(False, False, 0, true_color=1),
+                         self.draw(False, False, 0, true_color=1, world=1))
+        self.assertEqual(self.draw(False, True, 0), self.draw(False, True, 0, world=1))
+
+    def test_ground_mip(self):
+        # Different solid colors distinguish the dedicated tile atlas from
+        # the ordinary DDS. No road material flag is present.
+        terrain = self.ctx.texture((8, 8), 4, bytes((40, 60, 180, 255))*64)
+        terrain.build_mipmaps()
+        terrain.use(2)
+        self.program['uTerrainMipAtlas'].value = 2
+        self.program['uTerrainMipAtlasSize'].value = (8, 8)
+        def pixel(**options):
+            return self.draw(False, True, 0, true_color=1, world=1, **options)[128]
+        self.assertEqual(pixel(mip=True), pixel(mipmaps=1))
+        self.assertEqual(pixel(mip=True, mipmaps=1), bytes((40, 60, 180)))
+        self.assertEqual(pixel(mip=True, mipmaps=1, bias=10/255), bytes((50, 60, 180)))
+        terrain.release()
 
     def test_edges(self):
         for replacement in (False, True):

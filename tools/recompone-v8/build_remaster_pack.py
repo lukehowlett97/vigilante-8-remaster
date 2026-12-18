@@ -161,7 +161,7 @@ def build(cue, output, classic=None):
         del entries[k]
     if len(atlases) != 10:
         raise ValueError('Expected ten retail terrain atlases')
-    manifest = dict(format=3, indexedGround=True, terrainAtlases=atlases,
+    manifest = dict(format=3, indexedGround=True, worldTrueColor=True, terrainAtlases=atlases,
                     entries=list(entries.values()), sources={k: sorted(sources[k]) for k in entries})
     report = dict(records=counts, skipped=skipped, methods=methods, ambiguous=sorted(ambiguous-full))
     for filename, data in [('report', report), ('manifest', manifest)]:

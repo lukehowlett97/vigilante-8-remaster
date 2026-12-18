@@ -136,6 +136,7 @@ internal sealed class TextureReplacementAtlas : IDisposable
     int _width = 1, _height = 1;
     int _terrainMipWidth = 1, _terrainMipHeight = 1;
 
+    public bool WorldTrueColor { get; private set; }
     public uint Texture => _texture;
     public uint TerrainMipTexture => _terrainMipTexture;
     public int Width => _width;
@@ -190,6 +191,9 @@ internal sealed class TextureReplacementAtlas : IDisposable
         if (format is not (2 or 3))
             throw new InvalidDataException(
                 "Texture replacement manifest is not loose DDS format 2 or 3");
+        WorldTrueColor = format == 3 &&
+            rootElement.TryGetProperty("worldTrueColor", out var trueColor) &&
+            trueColor.GetBoolean();
         _indexedGround = format == 3 &&
             rootElement.TryGetProperty("indexedGround", out var ground) &&
             ground.GetBoolean();

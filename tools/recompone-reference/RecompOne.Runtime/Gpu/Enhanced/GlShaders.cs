@@ -265,6 +265,7 @@ internal static class GlShaders
         uniform int   uPerspectiveCorrectTextures;
         uniform int   uPerspectiveCorrectColors;
         uniform int   uTrueColor;
+        uniform int   uWorldTrueColor;
         uniform int   uVectorFonts;
         uniform int   uVectorIcons;
         uniform int   uStockPaintCorrection;
@@ -420,11 +421,10 @@ internal static class GlShaders
                     0)
                 : replacementSample(
                     atlasPixel, minPixel, maxPixel, atlasSize);
+            // Only the indexed terrain resolver supplies a mip rectangle.
+            // Original V8 submits its ground as ordinary alpha-tested draws.
             if (!exactUiReplacement &&
-                vMaterial == MaterialTerrainRoute &&
                 uTextureMipmaps != 0 && vTerrainMipRect.z > 0.0) {
-                // Dreamcast XBMP terrain textures carry authored mip chains;
-                // ordinary object, building and vehicle textures do not.
                 // The dedicated atlas gives every terrain tile a complete,
                 // edge-extended cell so trilinear sampling cannot bleed from
                 // a neighboring tile at any usable mip level.
@@ -973,7 +973,13 @@ internal static class GlShaders
                     : uBlendOpaque;
                 return;
             }
-            ivec3 t8 = ivec3(texel.rgb * 31.0 + 0.5) << 3;
+            // Preserve the full replacement gradient before native /128
+            // modulation. VRAM still owns transparency and mask behavior.
+            bool fullColor = hasReplacement && uTrueColor != 0 &&
+                uWorldTrueColor != 0 && vUiTexture == 0 && vN64RouteColor == 0;
+            ivec3 t8 = fullColor
+                ? ivec3(texel.rgb * 255.0 + 0.5)
+                : ivec3(texel.rgb * 31.0 + 0.5) << 3;
             ivec3 modulation = ivec3(vertexColor.rgb * 255.0 + 0.5);
             // Native PS1 packets use /128 colour modulation. Converted N64
             // route shades come from the RDP, whose 8-bit combiner multiplies

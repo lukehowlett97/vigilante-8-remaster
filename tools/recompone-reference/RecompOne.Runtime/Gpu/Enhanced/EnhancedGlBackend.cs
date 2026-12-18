@@ -1541,6 +1541,8 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
             _gl.GetUniformLocation(
                 _progPrim, "uDiagnosticMaterialOwnership"),
             DiagnosticMaterialOwnership ? 1 : 0);
+        _gl.Uniform1(_gl.GetUniformLocation(_progPrim, "uWorldTrueColor"),
+            _textureReplacements?.WorldTrueColor == true ? 1 : 0);
         _gl.Uniform2(
             _gl.GetUniformLocation(_progPrim, "uReplacementAtlasSize"),
             (float)(_textureReplacements?.Width ?? 1),
