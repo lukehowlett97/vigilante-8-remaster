@@ -1,4 +1,4 @@
-"""Validate a bounded, single-player Oil Fields reference replay from disk."""
+"""Validate a bounded Oil Fields reference replay from disk."""
 import argparse
 import json
 import re
@@ -21,11 +21,13 @@ def main():
     parser.add_argument('--physics', action='store_true')
     parser.add_argument('--combat', action='store_true')
     parser.add_argument('--return-to-menu', action='store_true')
+    parser.add_argument('--versus-win', action='store_true')
     args = parser.parse_args()
     log = args.log.read_text(encoding='utf8', errors='replace')
     check(not re.search(r'\[Fatal\]|Unhandled exception|Stack overflow|heap corruption|unmapped call', log, re.I),
           'no fatal diagnostic')
-    check("stage 'main_menu'" in log and 'loaded relocated overlay: OILFIELD' in log
+    menu = 'two_player_mode' if args.versus_win else 'main_menu'
+    check(f"stage '{menu}'" in log and 'loaded relocated overlay: OILFIELD' in log
           and "[Input] stage 'gameplay'" in log, 'menu to Oil Fields')
     check('appended native selector slot' not in log, 'stock arena selector')
     states = {}
@@ -37,7 +39,16 @@ def main():
             if row['record'] == 'state':
                 states[row['tick']] = row
     check(len(states) >= 600 and all(i in states for i in range(1,601)), '600 consecutive physics ticks')
-    check(states[1]['matchMode']==1 and states[1]['splitScreen']==0, 'single-player Arcade')
+    if args.versus_win:
+        check(states[1]['matchMode'] == 3 and states[1]['splitScreen'] == 2
+              and states[1]["p1"]["health"] > 0 and states[1]["p2"]["health"] > 0, 'two live players in split-screen Versus')
+        outcome = re.search(r'\[V8Result\] tick=(\d+) mode=3 ', log)
+        check(outcome and "start 'SOUNDS/VICTORY.XA'" in log, 'Versus result and victory sound')
+        final = states.get(int(outcome[1]))
+        check(final and final['p1']['health'] > 0 and final['p2']['health'] == 0,
+              'player one survived and player two was defeated')
+    else:
+        check(states[1]['matchMode']==1 and states[1]['splitScreen']==0, 'single-player Arcade')
     if args.physics:
         for t,bits in ((240,0x4000),(360,0x4020),(480,0x8000)):
             check((states[t]['pad1'] ^ 65535) == bits, f'pad bits {bits:04X} at {t}')

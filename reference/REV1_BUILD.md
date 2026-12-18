@@ -147,3 +147,15 @@ python $run $exe $cue build-passcodes passcodes --fast --seed 1998 --seconds 500
 Stock and versus use the existing V8 victory autopilot to steer and fire through the controls. Versus holds the second controller idle. The passcodes fixture enters I_WILL_NOT_DIE and DEADLY_MISSILE through the original menu, then hands control to the same autopilot. This case exercises game events under altered damage rules and cannot certify ordinary difficulty. The fast option removes presentation throttling. It is inappropriate for audio quality or elapsed gameplay timing measurements.
 
 For the post-tag model and renderer checks see [Asset inventory](REV1_ASSETS.md) and [Oil Fields graphics](REV1_GRAPHICS.md). The candidate EXE and the experimental preview remain outside the frozen installation.
+
+### Verified outcomes
+
+The accelerated seed-1998 passcode run ended at the 500-second bound with 68,469 complete consecutive physics records, equivalent to about 19 minutes at 60 ticks per second. No fatal, heap-corruption or unmapped-call diagnostic appeared. This is useful stress evidence for the pool relocation. AI repairs prolonged combat and the run did not reach an Arcade victory. The previous normal-speed passcode fixture recorded 19,187 complete ticks.
+
+The longer seed-1998 Versus run reached a player-one win at tick 21,362 with normal damage and an idle second player. The first player had 675 health and the second had zero. The original VICTORY.XA stream started, the captured results read PLAYER 1 WINS! and Cross returned to the moving 640×480 player-count menu. Both the result and menu captures were visually checked. The log contained 21,683 complete consecutive states. Verify a new run with the following command.
+
+~~~powershell
+python tools/recompone-v8/check_rev1_run.py build-versus/game.log build-versus/states.jsonl --versus-win --return-to-menu
+~~~
+
+This confirms the local Versus path only. It does not establish a single-player Arcade or Quest win. The dated observations above span multiple candidate builds. Recheck all arenas on a single build before promoting another baseline.
