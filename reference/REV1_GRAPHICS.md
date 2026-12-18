@@ -167,3 +167,23 @@ on the RX 6600 XT. Enhanced captures at gameplay poll 300 show the changed
 sky and ground. Both have a flat upper sky band. The 2026 run matched
 505/547 unique terrain queries. This measures lookups, not screen area.
 Other arenas, extended play and split screen remain unverified with this pack.
+
+### Oil Fields refinery sunset
+
+Run with Node 22 and sharp available to Node. Use the 2026 material pack
+as input and a fresh output directory. The local PNG and pack stay outside Git.
+
+```powershell
+node tools/recompone-v8/pack_refinery.cjs $pack2026 $panoramaPng $sunsetPack
+```
+
+The packer expects the single opaque 1024 × 368 Oil Fields sky entry from
+the original material pass. It fits the new art to 2048 × 736, matches
+the horizontal edges and keeps the native texture key. Only this DDS and
+its metadata change. The offline layout check uses the runtime shelf
+packing order and two-pixel gutters. The tested pack fits 9216 × 9216.
+
+The local Windows preview's optional play_refinery.cmd selects sunset-pack.
+It shares settings and cards with play_remaster.cmd. The comparison page
+projects the two DDS textures at the approximate opening angle derived from
+the previous capture. The new sky has only been checked offline.
