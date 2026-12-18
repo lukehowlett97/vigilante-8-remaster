@@ -117,6 +117,20 @@ def make_map(a, name, image, patches):
                 dest = 0x80000000 | ((w & 0x3ffffff)<<2)
                 if lo <= dest < hi:
                     starts.setdefault(dest, f'call_{dest:08X}')
+        # Recover short leaf callbacks assigned directly to object +64.
+        # Require LUI/ADDIU into A0 and an unmodified store in the branch
+        # delay slot, plus a preceding return and a local JR RA.
+        for pc, w in image.items():
+            if (w != 0xaca40064 or image.get(pc-24,0)>>16 != 0x3c02
+                    or image.get(pc-20,0)>>16 != 0x2444
+                    or [image.get(pc-i) for i in (16,12,8,4)] !=
+                    [0x8ca30000, 0, 0x30620010, 0x10400003]):
+                continue
+            target = ((image[pc-24] & 65535)<<16) + ((image[pc-20]&65535)^32768) - 32768
+            require(lo <= target < hi and image[target-8] == 0x03e00008
+                    and any(image[target+i] == 0x03e00008 for i in range(0,64,4)),
+                    'unexpected object callback boundary')
+            starts.setdefault(target, f'callback_{target:08X}')
         # Name/callback pairs precede the string data. Terminate at the
         # first non-pointer pair, never treating strings as function starts.
         for slot in range(a['MAIN'],lo,8):
@@ -142,7 +156,19 @@ def make_map(a, name, image, patches):
         entry = image[0x80100004]
         require(entry in image, f'{name} missing entry')
         starts.setdefault(entry, f'entry_{entry:08X}')
-        if name not in ('SHELL','LOAD'):
+        if name == 'SHELL':
+            # An inferred span can hide a second function after JR RA and
+            # its delay slot. Only add directly called entries with a frame.
+            for w in image.values():
+                if w >> 26 != 3:
+                    continue
+                target = 0x80000000 | ((w & 0x3ffffff)<<2)
+                if (image.get(target-8) == 0x03e00008
+                        and image.get(target, 0) & 0xffff8000 == 0x27bd8000
+                        and any(image.get(target+i, 0)>>16 == 0xafbf
+                                for i in range(4, 64, 4))):
+                    starts.setdefault(target, f'local_{target:08X}')
+        elif name != 'LOAD':
             # Terrain headers contain a short entry stub followed by data.
             # A broad inferred span hides nested callees from DiscoverCalls.
             # Register local JALs explicitly after checking the linked target.
