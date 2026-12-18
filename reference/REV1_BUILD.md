@@ -97,3 +97,36 @@ Check the output with `python ../tools/recompone-v8/check_rev1_run.py match.log 
 Earlier extended runs stalled in the shape walker. A separate diagnostic run also reached an invalid callback 27808080 around tick 863 after an Oil Fields object was retired and queued again. The pointer change addresses a specific relocation error. Different game RNG across runs prevents attributing either earlier failure conclusively to this error. Keep the invalid callback open for further lifetime tracing and repeat long sessions before claiming stability. There is no fallback that silently ignores the callback.
 
 Both affected arenas passed the updated standalone regression at 1,080 ticks each with the 18-second setting. The deployed executable matched the tested SHA-256 695C3F9F71FD8CA815A89ABCC6E681D651EB8DFBD4B0C62DCBE8F03C9BF3175C and passed the local disc probe.
+
+## Frozen baseline and recovery
+
+The local annotated tag `original-usa-rev1-playable-1` points at 9949b9f. It predates the following candidate changes. A separate directory named after the tag beside this checkout holds the original EXE, launcher, SHA256SUMS and a self-contained Git bundle. The archive omits settings, cards and discs. Keep this directory private and outside source control.
+
+From the backup directory run `sha256sum -c SHA256SUMS` under WSL. For binary recovery copy only the EXE and CMD into a new writable Windows directory and run the CMD. Use the original CUE. For independent source recovery run the following from the backup directory.
+
+```sh
+git clone -b original-usa-rev1-playable-1 source.bundle ../restored-rev1
+git -C ../restored-rev1 rev-parse --short HEAD
+```
+
+## Regression after the tag
+
+The original passcode test failed at the Game Status screen. A local JAL at SHELL 801075EC calls 80107330 immediately after a return and delay slot. Profile generation now detects this boundary from a stack frame and saved RA. The next run reached the original keyboard, both passcodes, the selector and gameplay.
+
+In Oil Fields co-op the tagged build lost dispatch to 80039E18 after tick 720. The original LUI/ADDIU at 8003A1EC builds this address and the branch delay slot at 8003A204 stores it as the callback at object offset 64 hex. It is a short leaf routine. The generator checks the store, surrounding instructions and return boundaries. With this change, separate 100-second co-op and versus runs reached heartbeat 5940, match modes 4 and 3, changing second-player positions and distinct split-screen halves. Both ran before the particle fix below. Reproduce with the original renderer settings and the following from build-rev1 in a clean shell.
+
+```powershell
+foreach ($mode in 'coop','versus') {
+    python ../tools/recompone-v8/run_reference_soak.py --exe standalone/Vigilante8PC.exe --cue $cue --maps oil_fields --mode $mode --seconds 100 --output "check-$mode"
+}
+```
+
+The original 300-second Arcade budget ended early by design after natural defeat, dismissal and successful match relaunch at 141.82 gameplay seconds. The last heartbeat was 8280. This is local multiplayer evidence only. SDL reported zero connected controllers. Replay oilfield_rev1_gamepad.txt with the Classic bindings and --physics to exercise the host PHYS mapping. Start, D-pad, A, stick right and X produced the expected PS1 inputs, acceleration, rotation, braking and collision callbacks in both Original and Enhanced. Physical dead zones, disconnects, vibration and latency remain untested.
+
+## Oil Fields particle lifetime
+
+The passcode run reproduced the stale callback with a different invalid value (8) at scheduling tick 1612. Both faults showed the same history. Callback 801002B0 retired via 80100408, freed via 80020588, then the parent scheduled its stale +74 pointer via 80100640. The emitter retires when the child chain empties. The parent can still hold it.
+
+The particle initializer at 80041418 receives a pointer to the list head. It stores that pointer at +78 on each of 128 particles. The return callback at 800415D0 reads it from main memory. RelocatedMemory translates addresses on access but leaves stored pointer values unchanged. This allowed recycled particles to go to the synthetic address instead of the arena pool. Generation now checks the DLL relocation entries, list head, allocation arguments and original JAL before resolving A0 at setup. Set RECOMPONE_TRACE_REV1_POOL=1 for the address pair. In one run 80101148 resolved to 800A73A0. The original allocation, update, damage, scheduling and retirement routines remain in place.
+
+The same dual_cheat_victory_smoke.txt fixture with heap validation then produced over 19,000 ticks in a bounded 360-second diagnostic run. No fatal event was logged. This run did not reach a result. Different RNG and asynchronous loading limit causal conclusions. A genuine pool exhaustion case remains possible. Do not skip invalid callbacks. Preserve the complete history on recurrence. The separate autopilot test without passcodes ended in defeat at tick 3320.

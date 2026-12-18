@@ -1,0 +1,44 @@
+# Stage-synchronized one-player Oil Fields physics exercise.
+# The gameplay stage begins on the first original player-vehicle physics tick,
+# so the drive sequence is independent of movie, menu, CD, and host timing.
+# The absolute START pulse skips the boot movies for this focused regression;
+# movie timing and presentation are covered by the separate intro fixture.
+
+10+2=PHYS:START
+
+[press_start]
+1+2=PHYS:START
+
+[main_menu]
+1+2=PHYS:DPADDOWN
+10+2=PHYS:A
+
+[player_count]
+5+2=PHYS:A
+
+[choose_player]
+5+2=PHYS:A
+
+[select_location]
+5+2=PHYS:DPADRIGHT
+15+2=PHYS:DPADRIGHT
+25+2=PHYS:DPADRIGHT
+35+2=PHYS:DPADRIGHT
+45+2=PHYS:DPADRIGHT
+55+2=PHYS:DPADRIGHT
+65+2=PHYS:DPADRIGHT
+75+2=PHYS:DPADRIGHT
+85+2=PHYS:DPADRIGHT
+95+2=PHYS:DPADRIGHT
+
+[location_oilfield]
+1+2=PHYS:A
+
+[choose_enemies]
+5+2=PHYS:A
+
+[gameplay]
+# Let the original spawn/drop and suspension settle before applying controls.
+180+120=PHYS:A
+300+120=PHYS:A,PHYS:LSRIGHT
+420+90=PHYS:X

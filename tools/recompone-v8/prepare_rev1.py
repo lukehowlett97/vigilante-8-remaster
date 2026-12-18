@@ -199,8 +199,8 @@ def make_map(a, name, image, patches):
     return result
 
 
-def shape_stores(raw, image, name):
-    """Match relocated LUI/ADDIU pairs stored into the shape field."""
+def overlay_stores(raw, image, name):
+    """Match relocated LUI/ADDIU pairs published to heap objects."""
     pos = struct.unpack_from('<I',raw)[0]
     entries = set()
     while pos < len(raw):
@@ -210,6 +210,19 @@ def shape_stores(raw, image, name):
         entries.add(entry)
         pos += 8 if entry & 3 == 1 else 4
     for pc,word in image.items():
+        # Pool setup embeds A0 on every child at +78. The main program
+        # returns children to that list outside the arena memory wrapper.
+        if name == 'OILFIELD' and word == 0x3c048010 and image.get(pc+4,0)>>16 == 0x2484:
+            off = pc - 0x80100000
+            pool = 0x80100000 + (image[pc+4] & 65535)
+            if pool != max(image):
+                continue
+            require(off+1 in entries and off+6 in entries
+                    and image[pc+20] == 0x24020080 and image[pc+24] == 0x24060012
+                    and image[pc+28] == 0x240700a0 and image[pc+32] == 0x0c010506
+                    and image[pc+36] == 0xafa20010, 'unverified Oil Fields pool setup')
+            yield dict(overlay=name,address=f'{pc+8:08X}',mode='inline',
+                       target='RecompOne.Runtime.Sdk.Rev1Overlay.ResolvePoolHead')
         if word != 0xae02005c or image.get(pc-8) != 0x3c028010:
             continue
         lo = image[pc-4]
@@ -249,7 +262,7 @@ def generate(cue):
     cfg['patches'] = [p for p in cfg['patches'] if p['target'].split('.')[-1]
                       not in ('BeginNativeLocationSelector','EndNativeLocationSelector',
                               'FinishNativeLocationLaunch')]
-    shapes = []
+    stores = []
     disc = a['DataTrack'](a['parse_cue'](cue)[0]['file'])
     try:
         for k in a['maps']:
@@ -262,7 +275,7 @@ def generate(cue):
                 a['reloc'](raw,a['DLL'])
                 image = a['words'](raw[:struct.unpack_from('<I',raw)[0]],a['DLL'])
             if k in ('OILFIELD','CASNOCTY'):
-                shapes.extend(shape_stores(raw,image,k))
+                stores.extend(overlay_stores(raw,image,k))
             if k == 'SHELL':
                 shell = image
             filename = 'SLUS_005.10' if k=='main' else k
@@ -271,8 +284,9 @@ def generate(cue):
             print(k,len(functions))
     finally:
         disc.close()
-    require(len(shapes)==3, 'expected three arena box stores')
-    cfg['patches'].extend(shapes)
+    require(Counter(p['target'].split('.')[-1] for p in stores) ==
+            Counter(ResolveCollisionShape=3, ResolvePoolHead=1), 'unexpected arena stores')
+    cfg['patches'].extend(stores)
     dump(GEN/'v8.recompone.json',cfg)
     # Resolve runtime constants only in an isolated copy of the toolchain.
     # No global address substitution in shared code or other games.
