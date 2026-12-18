@@ -802,9 +802,18 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
                         MathF.Min(ReconstructedX(b), ReconstructedX(c)));
                     float beforeMax = MathF.Max(ReconstructedX(a),
                         MathF.Max(ReconstructedX(b), ReconstructedX(c)));
-                    ExtendBackdropTriangleOuterEdge(
+                    bool extended = ExtendBackdropTriangleOuterEdge(
                         ref a, ref b, ref c,
                         stripLeft, stripRight, left, right);
+                    // Only a function-owned panorama spanning a whole PS1
+                    // texture page can repeat beyond its authored U bounds.
+                    if (extended && a.UvMinX == 0 && a.UvMaxX == 255)
+                    {
+                        const int repeatPanorama = 1 << 25;
+                        a.Texpage |= repeatPanorama;
+                        b.Texpage |= repeatPanorama;
+                        c.Texpage |= repeatPanorama;
+                    }
                     float afterMin = MathF.Min(ReconstructedX(a),
                         MathF.Min(ReconstructedX(b), ReconstructedX(c)));
                     float afterMax = MathF.Max(ReconstructedX(a),

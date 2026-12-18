@@ -235,6 +235,7 @@ internal static class GlShaders
         #define vHudKeyedMagenta ((vFlags >> 22) & 1)
         #define vEffectContour   ((vFlags >> 23) & 1)
         #define vModalPanel      ((vFlags >> 24) & 1)
+        #define vRepeatPanorama  ((vFlags >> 25) & 1)
 
         layout(location = 0, index = 0) out vec4 FragColor;
         layout(location = 0, index = 1) out vec4 BlendColor;
@@ -327,6 +328,12 @@ internal static class GlShaders
             vec2 f = fract(p);
             ivec2 boundMin = vUvBounds.xy;
             ivec2 boundMax = max(vUvBounds.zw, boundMin);
+            // textureWindow wraps each horizontal tap to the native page.
+            // Preserve the original vertical limits at the horizon.
+            if (vRepeatPanorama != 0) {
+                boundMin.x = uv0.x;
+                boundMax.x = uv0.x + 1;
+            }
             vec4 s00 = textureTexel(clamp(uv0, boundMin, boundMax));
             vec4 s10 = textureTexel(clamp(
                 uv0 + ivec2(1, 0), boundMin, boundMax));
@@ -383,6 +390,7 @@ internal static class GlShaders
                 clamp(atlasPixel, minPixel, maxPixel) / atlasSize);
         }
         vec4 replacementTexture(vec2 uvf) {
+            if (vRepeatPanorama != 0) uvf.x = mod(uvf.x, 256.0);
             vec2 sourceSize = vec2(
                 max(vUvBounds.z - vUvBounds.x + 1, 1),
                 max(vUvBounds.w - vUvBounds.y + 1, 1));
@@ -797,6 +805,7 @@ internal static class GlShaders
                     : vColorAffine);
             int rawU = dFdx(sampleUV.x) < 0.0 ? int(ceil(sampleUV.x - 0.0001)) : int(floor(sampleUV.x + 0.0001));
             int rawV = dFdy(sampleUV.y) < 0.0 ? int(ceil(sampleUV.y - 0.0001)) : int(floor(sampleUV.y + 0.0001));
+            if (vRepeatPanorama != 0) rawU &= 255;
             ivec2 nearestUv = ivec2(rawU, rawV);
             if (vUiTexture == 0) {
                 ivec2 boundMin = vUvBounds.xy;
