@@ -110,6 +110,7 @@ internal sealed class TextureReplacementAtlas : IDisposable
     readonly HashSet<ulong> _loggedTerrain = [];
     readonly string? _dumpDirectory;
     readonly bool _dumpTerrainOnly;
+    bool _indexedGround;
     readonly bool _traceTerrainAtlasFragments;
     int _terrainAtlasCatalogTraceCount;
     int _terrainAtlasAnchorTraceCount;
@@ -189,6 +190,9 @@ internal sealed class TextureReplacementAtlas : IDisposable
         if (format is not (2 or 3))
             throw new InvalidDataException(
                 "Texture replacement manifest is not loose DDS format 2 or 3");
+        _indexedGround = format == 3 &&
+            rootElement.TryGetProperty("indexedGround", out var ground) &&
+            ground.GetBoolean();
         var sourceLabels = new Dictionary<ulong, string>();
         if (rootElement.TryGetProperty("sources", out JsonElement sources))
         foreach (JsonProperty source in sources.EnumerateObject())
@@ -831,13 +835,18 @@ internal sealed class TextureReplacementAtlas : IDisposable
         if (_tracePerformance)
             _performanceCacheMisses++;
 
-        bool terrain = material == HleMaterialKind.TerrainRoute;
+        // V8 ground is submitted as ordinary alpha-tested geometry. Keep
+        // road depth/blend semantics separate. Dimensions only gate lookup.
+        bool groundCandidate = _indexedGround && material == HleMaterialKind.AlphaTest &&
+            (tpage & 0x180) == 0x80 && maxU - minU == maxV - minV &&
+            (maxU - minU is 23 or 47);
+        bool terrain = material == HleMaterialKind.TerrainRoute || groundCandidate;
         if (terrain) _terrainResolves++;
         byte[]? decoded = null;
         ulong hash = 0;
         int width = maxU - minU + 1;
         int height = maxV - minV + 1;
-        if (terrain && _routeEntries.Count != 0)
+        if (!groundCandidate && terrain && _routeEntries.Count != 0)
         {
             long decodeStarted = _tracePerformance
                 ? Stopwatch.GetTimestamp()
@@ -1013,7 +1022,22 @@ internal sealed class TextureReplacementAtlas : IDisposable
 
         TerrainAtlas? match = null;
         (int X, int Y) tile = default;
-        if (_activeTerrainAtlas is { } active &&
+        if (s.Material != HleMaterialKind.TerrainRoute)
+        {
+            // Never infer an ordinary draw from a previous VRAM anchor.
+            // Require a unique atlas even after a level transition.
+            foreach (TerrainAtlas candidate in _terrainAtlases)
+            {
+                if (candidate.Depth != depth ||
+                    !candidate.Tiles.TryGetValue(tileKey, out var position))
+                    continue;
+                if (match != null) return false;
+                match = candidate;
+                tile = position;
+            }
+            if (match == null) return false;
+        }
+        else if (_activeTerrainAtlas is { } active &&
             active.Depth == depth &&
             active.Tiles.TryGetValue(tileKey, out tile))
             match = active;
