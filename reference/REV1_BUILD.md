@@ -167,3 +167,15 @@ Keep the tagged PC installation intact. Copy play_stability.cmd next to a separa
 Run play_stability.cmd with an optional CUE path. Each gameplay launch selects a new logs/session-*.log via RECOMPONE_LOG_PATH and records periodic gameplay ticks, pool setup, result traces and process exit status. The launcher leaves live input and the game's RNG alone. A forced termination can omit the exit marker. To check only the source, pass the CUE path and --probe as the second argument. Probe mode exits before gameplay logging starts.
 
 The Dec 18 Oil Fields Arcade crash has no surviving stack trace. The baseline replaces v8_latest.log at launch. A subsequent Aircraft Graveyard session showed malformed ordering-table packets. Track that separately. Neither finding establishes the cause of the prior crash.
+
+### Quest briefing input
+
+The location confirmation leads to a static briefing. The retail loop calls
+800126f0 without DrawSync. Rev 1 staging verifies the JAL, Cross mask and
+back edge and maps the return PC to distinguish this loop from SHELL calls.
+Present once per iteration to service host input. The retail branch still
+requires Cross. Run input-scripts/quest_menu_smoke.txt and require
+quest_continue, a delayed Cross at stage poll 90, gameplay with mode 0
+and moving coordinates, then pause_quit. Inspect the briefing capture.
+The Enhanced Chassey Blue test on Ski Resort reached these stages and
+completed at poll 2020. This test does not exercise ending movies.

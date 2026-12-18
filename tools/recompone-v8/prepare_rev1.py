@@ -257,6 +257,13 @@ def generate(cue):
         for mode, prefix in [('pre', 'Begin'), ('post', 'End')]:
             cfg['patches'].append(dict(overlay='main', address=address, mode=mode,
                 target=f'RecompOne.Runtime.Sdk.{owner}.{prefix}{scope}'))
+    # The Quest-only post-load poll calls the generic menu pad reader.
+    # Give the outer wrapper a single host presentation per iteration.
+    wait = [p for p in cfg['patches'] if p['overlay'] == 'main' and
+            int(p['address'], 16) == 0x800126f0 and p['mode'] == 'pre']
+    require(len(wait) == 1 and wait[0]['target'].endswith('.TraceMenuPad'),
+            'unexpected Quest wait hook')
+    wait[0]['target'] = 'RecompOne.Runtime.Sdk.V8Compat.PollQuestContinue'
     for patch in cfg['patches']:
         k,p = patch['overlay'],int(patch['address'],16)
         q,kind = a['candidate'](k,p)
@@ -303,7 +310,14 @@ def generate(cue):
     sdk = TOOLS/'RecompOne.Runtime/sdk'
     shutil.copyfile(HERE/'Rev1Overlay.cs',sdk/'Rev1Overlay.cs')
     compiler = TOOLS/'RecompOne.Recompiler/Analysis/JumpTableAnalyzer.cs'
-    addresses = {}
+    # Find the unique call followed by the native Cross test and back edge.
+    poll = int(wait[0]['address'], 16)
+    jal = 0x0c000000 | ((poll >> 2) & 0x3ffffff)
+    calls = [pc for pc,w in a['main'].items() if w == jal and
+             [a['main'].get(pc+i) for i in (4,8,12,16,20)] ==
+             [0, 0x8f820000 | gp[0x62c], 0, 0x30420040, 0x1040fffa]]
+    require(len(calls) == 1, 'unverified Quest input loop')
+    addresses = {0x800141ac: calls[0]+8}
     for p in (0x80024c70,0x80015980,0x8001170c,0x80011748,0x800451d4,
               0x80045190,0x800215b8,0x80018080,0x80018124,0x80018530,
               0x80025400,0x8002ca94,0x8002cce8,0x8003d1e8,0x8001be5c):

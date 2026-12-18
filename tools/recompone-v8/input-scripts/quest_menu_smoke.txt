@@ -16,9 +16,11 @@
 20+2=RIGHT
 40+2=LEFT
 60+2=CROSS
-# The Quest arena load lands in the original post-load "continue" wait before
-# gameplay stage detection begins. Confirm it through the same active route stage.
-140+600=CROSS
+
+# Leave the briefing visible for 90 polls, then confirm once. Holding Cross
+# across loading hides a missing host input refresh in the retail wait.
+[quest_continue]
+90+2=CROSS
 
 [choose_player]
 20+2=CROSS

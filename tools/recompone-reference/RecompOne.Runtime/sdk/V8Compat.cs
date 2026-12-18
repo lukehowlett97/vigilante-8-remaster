@@ -1856,7 +1856,8 @@ public static class V8Compat
 
         byte matchMode = m.ReadU8(c.GP + 0x15u);
         bool arenaTransition = _lastMenuStage == "choose_enemies";
-        if (matchMode is not (1 or 3 or 4) && !arenaTransition)
+        bool quest = matchMode == 0 && (_lastMenuStage == "quest_continue" || _gameplayStage);
+        if (!quest && matchMode is not (1 or 3 or 4) && !arenaTransition)
             return;
 
         Hle.GpuHle.GameplayActive = true;
@@ -1903,7 +1904,7 @@ public static class V8Compat
             _soakTeardownSignaled = true;
             InputManager.SignalScriptStage("soak_teardown");
         }
-        if (tick == 1)
+        if (tick == 1 || _lastMenuStage == "quest_continue")
         {
             _gameplayStage = true;
             _lastMenuStage = null;
@@ -3118,7 +3119,8 @@ public static class V8Compat
             "CHOOSE ENEMIES" => "choose_enemies",
             _ => null,
         };
-        if (stage == null && TryGetLocationStage(text, out string? locationStage) &&
+        if (stage == null && _lastMenuStage != "quest_route" &&
+            TryGetLocationStage(text, out string? locationStage) &&
             ((_automationTargetLocation == null && text == "Oil Fields") ||
              text.Equals(_automationTargetLocation, StringComparison.OrdinalIgnoreCase)))
         {
@@ -3180,6 +3182,22 @@ public static class V8Compat
             _ => null,
         };
         return stage != null;
+    }
+
+    // FUN_80013cac waits for a fresh Cross input via FUN_800126f0.
+    // No DrawSync runs here. Service the host before the nested pad read
+    // and leave the original input test and branch in control.
+    public static void PollQuestContinue(CpuContext c, IMemory m)
+    {
+        // SHELL also calls this wrapper while browsing regular menus.
+        if (c.RA != 0x800141ACu)
+        {
+            TraceMenuPad(c, m);
+            return;
+        }
+        _lastMenuStage = "quest_continue";
+        InputManager.SignalScriptStage("quest_continue", 12);
+        Runtime.PresentFrame();
     }
 
     public static void TraceMenuPad(CpuContext c, IMemory m)
