@@ -10,6 +10,15 @@ if not defined session exit /b 1
 set "RECOMPONE_LOG_PATH=%~dp0logs\session-%session%.log"
 set "RECOMPONE_ORIGINAL_RENDERER_ORACLE=1"
 set "RECOMPONE_GRAPHICS_PRESET=Original"
+if /i "%~3"=="--remaster" (
+    if not exist "%~dp0pack\manifest.json" (
+        echo Missing remaster pack in "%~dp0pack"
+        exit /b 2
+    )
+    set "RECOMPONE_ORIGINAL_RENDERER_ORACLE=0"
+    set "RECOMPONE_GRAPHICS_PRESET=Enhanced"
+    set "RECOMPONE_TEXTURE_PACK_DIR=%~dp0pack"
+)
 set "RECOMPONE_TRACE_REV1_POOL=1"
 set "RECOMPONE_TRACE_RESULTS=1"
 set "RECOMPONE_SOAK_HEARTBEAT_TICKS=300"
