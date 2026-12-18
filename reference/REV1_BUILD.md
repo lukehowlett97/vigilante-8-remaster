@@ -159,3 +159,11 @@ python tools/recompone-v8/check_rev1_run.py build-versus/game.log build-versus/s
 ~~~
 
 This confirms the local Versus path only. It does not establish a single-player Arcade or Quest win. The dated observations above span multiple candidate builds. Recheck all arenas on a single build before promoting another baseline.
+
+## Stability launcher for interactive testing
+
+Keep the tagged PC installation intact. Copy play_stability.cmd next to a separately published Rev 1 game with the Oil Fields pool relocation (7d92625 or later). Use a clean folder with its own cards and settings. The locally tested multi-file build came from victory3, with Vigilante8PC.dll SHA-256 f05c48d7f370b39503d9b0e0c7b442d91e0aa3166feb55ba16bffb4b7436f050. Its Oil Fields pool trace showed 80101148 resolving to 800A73A0. This build retains the original graphics preset.
+
+Run play_stability.cmd with an optional CUE path. Each gameplay launch selects a new logs/session-*.log via RECOMPONE_LOG_PATH and records periodic gameplay ticks, pool setup, result traces and process exit status. The launcher leaves live input and the game's RNG alone. A forced termination can omit the exit marker. To check only the source, pass the CUE path and --probe as the second argument. Probe mode exits before gameplay logging starts.
+
+The Dec 18 Oil Fields Arcade crash has no surviving stack trace. The baseline replaces v8_latest.log at launch. A subsequent Aircraft Graveyard session showed malformed ordering-table packets. Track that separately. Neither finding establishes the cause of the prior crash.
