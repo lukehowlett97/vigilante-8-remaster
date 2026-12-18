@@ -1,0 +1,42 @@
+# Stage-synchronized traversal of the one-player Quest branch through its route
+# screen, player selection, active gameplay, and the original pause/quit path.
+
+10+2=START
+
+[press_start]
+1+2=START
+
+[player_count]
+5+2=CROSS
+
+[main_menu]
+10+2=CROSS
+
+[quest_route]
+20+2=RIGHT
+40+2=LEFT
+60+2=CROSS
+
+# Leave the briefing visible for 90 polls, then confirm once. Holding Cross
+# across loading hides a missing host input refresh in the retail wait.
+[quest_continue]
+90+2=CROSS
+
+[choose_player]
+20+2=CROSS
+
+[gameplay]
+180+600=CROSS,RIGHT
+260+2=CIRCLE
+420+2=R1
+900+2=START
+
+[pause_1]
+20+2=RIGHT
+40+2=CROSS
+
+[pause_confirm_1]
+10+2=LEFT
+30+2=CROSS
+
+[pause_quit]

@@ -174,7 +174,7 @@ The location confirmation leads to a static briefing. The retail loop calls
 800126f0 without DrawSync. Rev 1 staging verifies the JAL, Cross mask and
 back edge and maps the return PC to distinguish this loop from SHELL calls.
 Present once per iteration to service host input. The retail branch still
-requires Cross. Run input-scripts/quest_menu_smoke.txt and require
+requires Cross. Run input-scripts/quest_rev1_smoke.txt and require
 quest_continue, a delayed Cross at stage poll 90, gameplay with mode 0
 and moving coordinates, then pause_quit. Inspect the briefing capture.
 The Enhanced Chassey Blue test on Ski Resort reached these stages and
