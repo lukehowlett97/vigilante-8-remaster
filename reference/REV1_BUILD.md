@@ -130,3 +130,20 @@ The passcode run reproduced the stale callback with a different invalid value (8
 The particle initializer at 80041418 receives a pointer to the list head. It stores that pointer at +78 on each of 128 particles. The return callback at 800415D0 reads it from main memory. RelocatedMemory translates addresses on access but leaves stored pointer values unchanged. This allowed recycled particles to go to the synthetic address instead of the arena pool. Generation now checks the DLL relocation entries, list head, allocation arguments and original JAL before resolving A0 at setup. Set RECOMPONE_TRACE_REV1_POOL=1 for the address pair. In one run 80101148 resolved to 800A73A0. The original allocation, update, damage, scheduling and retirement routines remain in place.
 
 The same dual_cheat_victory_smoke.txt fixture with heap validation then produced over 19,000 ticks in a bounded 360-second diagnostic run. No fatal event was logged. This run did not reach a result. Different RNG and asynchronous loading limit causal conclusions. A genuine pool exhaustion case remains possible. Do not skip invalid callbacks. Preserve the complete history on recurrence. The separate autopilot test without passcodes ended in defeat at tick 3320.
+
+## Replaying post-tag stability runs
+
+Use the candidate EXE with the files from its own publish folder. From the repository root in Windows PowerShell run the following. Each output path must be new. replay_rev1.py stages the binary and dependencies without memory cards, runs hidden and writes its input file, game.log, states.jsonl and captures. Exit code 2 is the external time limit. The script stops at menu music after a result if reached first. Review the actual result and player status separately.
+
+~~~powershell
+$exe = 'build-rev1/standalone/Vigilante8PC.exe'
+$cue = 'C:\Games\Vigilante 8\Vigilante 8.cue'
+$run = 'tools/recompone-v8/replay_rev1.py'
+python $run $exe $cue build-stock stock --seconds 220
+python $run $exe $cue build-versus versus --fast --seed 1998 --seconds 325
+python $run $exe $cue build-passcodes passcodes --fast --seed 1998 --seconds 500
+~~~
+
+Stock and versus use the existing V8 victory autopilot to steer and fire through the controls. Versus holds the second controller idle. The passcodes fixture enters I_WILL_NOT_DIE and DEADLY_MISSILE through the original menu, then hands control to the same autopilot. This case exercises game events under altered damage rules and cannot certify ordinary difficulty. The fast option removes presentation throttling. It is inappropriate for audio quality or elapsed gameplay timing measurements.
+
+For the post-tag model and renderer checks see [Asset inventory](REV1_ASSETS.md) and [Oil Fields graphics](REV1_GRAPHICS.md). The candidate EXE and the experimental preview remain outside the frozen installation.

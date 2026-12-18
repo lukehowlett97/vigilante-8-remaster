@@ -1,5 +1,7 @@
 # V8 RecompOne preparation tools
 
+For original USA Rev 1 see the [isolated build and recovery instructions](../../reference/REV1_BUILD.md), [asset inventory](../../reference/REV1_ASSETS.md) and [Oil Fields presentation tests](../../reference/REV1_GRAPHICS.md).
+
 `prepare_reference.py` converts the repository's checked-in Ghidra inventories
 into the exact JSON schema accepted by RecompOne's `funcMap` option. It filters
 out synthetic SDK/GTE symbols outside the loaded PS1 executable ranges and
