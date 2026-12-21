@@ -1,0 +1,172 @@
+using System.Numerics;
+using V = System.Numerics.Vector3;
+using Finish = RecompOne.Runtime.Hle.ClydeModel.Finish;
+
+namespace RecompOne.Runtime.Hle;
+
+// Only observe guest draws. Never change RT, SZ, ordering tables or guest RAM.
+internal static class ClydeRenderer
+{
+    internal static readonly bool Enabled =
+        Environment.GetEnvironmentVariable("RECOMPONE_CLYDE_2026") == "1";
+    static readonly Dictionary<int,ClydeModel> Models = [];
+    static readonly Dictionary<uint,Draw> Packets = [];
+    static readonly HashSet<uint> Owners = [];
+    static int tick=-1;
+    static Draw? pending;
+    static int logged;
+
+    internal static int Identify(ulong hash) => hash switch {
+        0x96e5cbde58d3be7b => 3, 0x190a29759cae7ea9 => 8,
+        0xfd838b9b87bd6e5f => 10, 0xad70f63a5241b2d5 => 12,
+        0x2279a16fe46912bd => 100, 0xba452f1dbf4b6c05 => 101,
+        0x8287ffc63cf4a68d => 102, 0xdd9767d021131d29 => 103,
+        0x22f3ba66838868f9 => 104, 0xbbdae826c4c9ba65 => 105,
+        0x70551ec1ae865155 => 106, 0x8f75951a1b83e9a5 => 107,
+        0x61cff92e345b589d => 108, 0x45c2381a11b99175 => 109,
+        _ => -1 // Native damaged, weapon, effect and unknown meshes.
+    };
+
+    sealed class Draw(int group,uint owner,V[] source)
+    {
+        internal readonly int Group=group;
+        internal readonly uint Owner=owner;
+        internal readonly V[] Source=source;
+        internal Matrix4x4 Pose;
+        internal V Lens;
+        internal float Scale;
+        internal int Samples;
+        internal bool Invalid, Sent;
+    }
+
+    internal static void Clear()
+    {
+        Packets.Clear(); Owners.Clear(); pending=null; tick=-1;
+    }
+
+    internal static void Begin(int group,uint owner,V[] source)
+    {
+        if(tick!=GpuHle.DebugGameplayTick) {
+            Clear();
+            tick=GpuHle.DebugGameplayTick;
+        }
+        pending=group<0 ? null : new Draw(group,owner,source);
+        if(group is 3 or 8 or 10) Owners.Add(owner);
+    }
+
+    internal static void Observe(int x,int y,int z,short[] r,int[] t,int ox,int oy,ushort h,float scale)
+    {
+        if(pending is not {} d || d.Invalid || !d.Source.Contains(new V(x,y,z))) return;
+        Matrix4x4 pose=new(
+            r[0]/4096f,r[3]/4096f,r[6]/4096f,0,
+            r[1]/4096f,r[4]/4096f,r[7]/4096f,0,
+            r[2]/4096f,r[5]/4096f,r[8]/4096f,0,
+            t[0],t[1],t[2],1);
+        V lens=new(ox/65536f,oy/65536f,h);
+        if(d.Samples++!=0 && (pose!=d.Pose || lens!=d.Lens || scale!=d.Scale))
+            d.Invalid=true;
+        d.Pose=pose; d.Lens=lens; d.Scale=scale;
+    }
+
+    internal static void End(uint start,uint end)
+    {
+        Draw? d=pending;
+        pending=null;
+        if(start==0 || end<=start || end-start>65536) return;
+        if(d is null && Packets.Count==0) return;
+        for(uint offset=0;offset<end-start;offset+=4) {
+            uint key=(start+offset)&0x1fffff;
+            if(d is {Samples:>=3,Invalid:false} && d.Lens.Z>0 && d.Scale>0)
+                Packets[key]=d;
+            else Packets.Remove(key);
+        }
+    }
+
+    static readonly V Sun=V.Normalize(new V(-.52f,-.79f,-.32f));
+    internal static V Shade(Finish f,V position,V normal)
+    {
+        V eye=V.Normalize(-position);
+        if(V.Dot(eye,normal)<0) normal=-normal;
+        V reflection=V.Reflect(-eye,normal);
+        float sky=Math.Clamp(.5f-reflection.Y*4,0,1);
+        V env=V.Lerp(new V(44,28,20),new V(85,151,207),sky)
+            + new V(165,140,105)*MathF.Exp(-MathF.Abs(reflection.Y)*14);
+        // Analytic sky and soft studio strips for the clear coat.
+        float band=reflection.X+.31f*reflection.Y+.24f*reflection.Z;
+        float strip=MathF.Exp(-MathF.Abs(band-.52f)*23)+.6f*MathF.Exp(-MathF.Abs(band+.71f)*40);
+        env+=new V(130,167,190)*strip;
+        float gloss=MathF.Pow(MathF.Max(0,V.Dot(reflection,Sun)),42);
+        float edge=MathF.Pow(1-Math.Clamp(V.Dot(eye,normal),0,1),4);
+        float light=.46f+.64f*MathF.Max(0,V.Dot(normal,Sun));
+        return f switch {
+            Finish.Paint => new V(6,84,113)*light+env*(.24f+.43f*edge)+new V(205*gloss),
+            Finish.Glass => new V(3,6,10)+env*(.22f+.5f*edge)+new V(66,90,106)*strip+new V(195*gloss),
+            Finish.Chrome => env*.94f+new V(24+220*gloss),
+            Finish.Alloy => new V(145,151,156)*light+env*.28f,
+            Finish.Rubber => new V(30,32,37)*light+new V(edge*10),
+            Finish.Lamp => new V(255,234,181),
+            Finish.Red => new V(212,19,14)*light+new V(42,0,0),
+            Finish.Amber => new V(255,120,9),
+            Finish.Stripe => new V(203,48,20)*light,
+            Finish.Leather => new V(83,49,31)*light,
+            _ => new V(12,14,18)*light
+        };
+    }
+
+    internal static HleVertex Project(ClydeModel.Point p,Matrix4x4 pose,V lens,float scale)
+    {
+        V v=V.Transform(p.Position,pose)*scale;
+        V n=V.Normalize(V.TransformNormal(p.Normal,pose));
+        V rgb=V.Clamp(Shade(p.Surface,v,n),V.Zero,new V(255));
+        return new HleVertex {
+            X=lens.X+lens.Z*v.X/v.Z,Y=lens.Y+lens.Z*v.Y/v.Z,
+            ViewX=v.X,ViewY=v.Y,ViewZ=v.Z,Z=v.Z,PerspectiveW=v.Z,
+            ProjectionCenterX=lens.X,ProjectionCenterY=lens.Y,ProjectionScale=lens.Z,
+            R=(byte)rgb.X,G=(byte)rgb.Y,B=(byte)rgb.Z,
+            HasGteZ=true,HasCoherentGteZ=true,HasProjectiveW=true,HasViewSpace=true
+        };
+    }
+
+    internal static bool Submit(IGpuBackend backend,PrimFlags flags,in HleVertex anchor)
+    {
+        if(!flags.Vehicle || !GpuHle.GameplayActive || tick!=GpuHle.DebugGameplayTick ||
+            !Packets.TryGetValue(flags.PacketAddress&0x1fffff,out var d) ||
+            !Owners.Contains(d.Owner) || d.Invalid) return false;
+        if(d.Sent) return true;
+        // Require actual correspondence before replacing any part of this draw.
+        bool match=false;
+        if(anchor.HasViewSpace) {
+            V v=new(anchor.ViewX,anchor.ViewY,anchor.ViewZ);
+            foreach(V source in d.Source)
+                if(V.DistanceSquared(v,V.Transform(source,d.Pose)*d.Scale)<.01f) {
+                    match=true; break;
+                }
+        }
+        if(!match || MathF.Abs(d.Pose.GetDeterminant())<.01f) {
+            d.Invalid=true; return false;
+        }
+        if(!Models.TryGetValue(d.Group,out var model)) Models[d.Group]=model=new ClydeModel(d.Group);
+        var points=model.Points;
+        var buffer=System.Buffers.ArrayPool<HleVertex>.Shared.Rent(points.Count);
+        try {
+            // Rev 1 loads wheel translation at 2^10 units versus 2^8 for
+            // body panels. Normalize depth after comparing the native anchor.
+            float sceneScale=d.Group>=100 ? .25f : 1f;
+            for(int i=0;i<points.Count;i++) {
+                buffer[i]=Project(points[i],d.Pose,d.Lens,sceneScale);
+                if(buffer[i].ViewZ<=1 || !float.IsFinite(buffer[i].X+buffer[i].Y)) {
+                    d.Invalid=true; return false;
+                }
+            }
+            var material=new PrimFlags {Vehicle=true,Gouraud=true,Material=HleMaterialKind.Opaque,
+                OtIndex=flags.OtIndex,PacketAddress=flags.PacketAddress};
+            var indices=model.Indices;
+            for(int i=0;i<indices.Count;i+=3)
+                backend.DrawTri(buffer[indices[i]],buffer[indices[i+1]],buffer[indices[i+2]],material);
+            d.Sent=true;
+            if(logged++<32)
+                Console.Error.WriteLine($"[Clyde2026] group={d.Group} triangles={indices.Count/3} tick={tick}");
+            return true;
+        } finally { System.Buffers.ArrayPool<HleVertex>.Shared.Return(buffer); }
+    }
+}

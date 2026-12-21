@@ -1074,6 +1074,27 @@ public static class V8Compat
             }
             objectAddress = m.ReadU32(objectAddress + 0x3Cu);
         }
+        if (Hle.ClydeRenderer.Enabled)
+        {
+            int group = -1;
+            System.Numerics.Vector3[] source = [];
+            if (vehicleMesh && Hle.GpuHle.GameplayActive && IsRetailRamRange(c.A0, 12))
+            {
+                uint count = m.ReadU32(c.A0 + 4);
+                uint start = m.ReadU32(c.A0 + 8);
+                if (count is 20 or 24 or 28 or 32 or 40 or 49 or 61)
+                    group = Hle.ClydeRenderer.Identify(MeshVertexHash(m, start, count));
+                if (group >= 0)
+                {
+                    source = new System.Numerics.Vector3[count];
+                    for (uint i = 0; i < count; i++, start += 8)
+                        source[i] = new(unchecked((short)m.ReadU16(start)),
+                            unchecked((short)m.ReadU16(start + 2)),
+                            unchecked((short)m.ReadU16(start + 4)));
+                }
+            }
+            Hle.ClydeRenderer.Begin(group, objectAddress, source);
+        }
         _activeMeshIsVehicle = vehicleMesh;
         _activeMeshAddress = c.A0;
         _activeMeshPacketBytes = m.ReadU16(c.A0 + 2u);
@@ -1199,6 +1220,8 @@ public static class V8Compat
                 0x1Cu)
             : 0u;
         uint packetEnd = packetStart + _activeMeshPacketBytes;
+        if (Hle.ClydeRenderer.Enabled)
+            Hle.ClydeRenderer.End(packetStart, packetEnd);
         if (_tracePacketOwners && packetStart != 0u && packetEnd > packetStart)
         {
             // Meshes allocate a contiguous primitive arena for the active

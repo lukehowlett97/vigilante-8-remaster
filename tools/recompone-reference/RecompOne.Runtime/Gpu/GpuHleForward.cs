@@ -572,7 +572,10 @@ public sealed partial class Gpu
         else if ((screenSpaceOverlay || misownedGameplayCaption) &&
             flags.Material is not HleMaterialKind.WaterBase and not HleMaterialKind.WaterSurface)
             flags.Material = HleMaterialKind.Ui;
-        be.DrawTri(HV(a, flags), HV(b, flags), HV(c, flags), flags);
+        var first = HV(a, flags);
+        if (ClydeRenderer.Enabled && flags.Vehicle && be is Enhanced.EnhancedGlBackend &&
+            ClydeRenderer.Submit(be, flags, first)) return;
+        be.DrawTri(first, HV(b, flags), HV(c, flags), flags);
     }
 
     void HleRect(int x, int y, int w, int h, int u, int v, int clut, int r, int g, int b, bool tex, bool semi, bool raw)

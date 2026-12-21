@@ -694,6 +694,8 @@ public static class Gte
 
     static void Rtp(int vx, int vy, int vz, int sf, bool lm, bool last)
     {
+        if (ClydeRenderer.Enabled)
+            ClydeRenderer.Observe(vx, vy, vz, RT, TR, OFX, OFY, H, PreciseViewScale);
         uint flagBeforeProjection = FLAG;
         long m1 = ((long)TR[0] << 12) + (long)RT[0] * vx + (long)RT[1] * vy + (long)RT[2] * vz;
         long m2 = ((long)TR[1] << 12) + (long)RT[3] * vx + (long)RT[4] * vy + (long)RT[5] * vz;

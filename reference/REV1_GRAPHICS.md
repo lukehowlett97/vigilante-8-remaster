@@ -187,3 +187,50 @@ The local Windows preview's optional play_refinery.cmd selects sunset-pack.
 It shares settings and cards with play_remaster.cmd. The comparison page
 projects the two DDS textures at the approximate opening angle derived from
 the previous capture. The new sky has only been checked offline.
+
+### Phase 1 Clydesdale
+
+The separate Windows Phase 1 preview uses the refinery pack as pack.
+Open model/index.html to inspect the offline turntable. The 36 camera
+positions use the runtime's mesh generator and vertex lighting, sample
+wheel group 1, and slot offsets from COMMON bank 1. The preview omits
+game postprocessing, the arena, weapon models and damage. It is not
+gameplay evidence.
+
+play_clyde.cmd enables RECOMPONE_CLYDE_2026 for one Enhanced session.
+play_remaster.cmd in a fresh shell leaves the feature off. All launchers in
+a folder use that folder's cards. Keep the Rev 1 address substitutions from
+prepare_rev1.py when rebuilding the runtime. A checkout build without that
+staging step has the wrong packet buffer address for Rev 1.
+
+ClydeRenderer identifies intact front, cabin, rear and spare groups by
+the original vertex hash. It associates shared wheel draws with the
+vehicle ancestor that submitted an intact panel during the same gameplay
+tick. The GTE observer records the matrix and projection without changing
+the guest registers. The first Enhanced triangle must have an anchor that
+agrees with a transformed source vertex. Stale, missing and inconsistent
+observations fall back to native geometry. A matched draw submits a
+Gouraud mesh once per packet range. The wheel depth conversion accounts
+for the 10-bit local scale versus the 8-bit body scale. Glass is tinted,
+opaque and uses analytic reflections like the paint and chrome. It does
+not reflect actual nearby cars or scenery. Damaged groups, weapon meshes,
+attachment logic, physics and collision remain native.
+
+For offline checks, use a clean scratch working directory outside Git.
+Set $tools to the absolute checkout tools directory. Use .NET 10, Python,
+Pillow, ModernGL and Mesa EGL. Run the renderer script on Linux if needed.
+
+```powershell
+python "$tools/recompone-v8/clyde_fixture.py" $cue clyde.fixture
+dotnet run -c Release --project "$tools/recompone-v8/tests/ClydeContract" -- clyde.fixture
+python "$tools/recompone-v8/render_clyde.py" clyde.bin model
+```
+
+The fixture is optional and local. It exercises 20 original vertex groups
+through synthetic objects, the mesh pre/post hooks, an RTPT rotation and
+a recording backend. The test checks RAM equality, ownership, projection,
+depth, duplicate suppression, damage fallback and scene reset. The 10,092
+triangle turntable uses a separate depth-tested rasterizer. Neither test
+proves that live packet ownership, steering, suspension, weapons, damage,
+split screen or frame times are correct. Inspect [Clyde2026] log lines
+and captures in a future authorized play session.

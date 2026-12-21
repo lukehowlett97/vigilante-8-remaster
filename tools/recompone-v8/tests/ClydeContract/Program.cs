@@ -1,0 +1,152 @@
+using RecompOne.Runtime;
+using RecompOne.Runtime.Memory;
+using RecompOne.Runtime.Context;
+using RecompOne.Runtime.Sdk;
+using RecompOne.Runtime.Hle;
+using System.Numerics;
+using V=System.Numerics.Vector3;
+
+static void Check(bool ok,string text)
+{
+    if(!ok) throw new Exception(text);
+}
+
+Environment.SetEnvironmentVariable("RECOMPONE_CLYDE_2026","1");
+var sink=new Sink();
+GpuHle.GameplayActive=true;
+GpuHle.DebugGameplayTick=45;
+short[] rotation=[4096,0,0,0,4096,0,0,0,4096];
+int[] translation=[0,0,800];
+V[] samples=[new(64,-36,73),new(71,-22,171),new(65,-33,162)];
+void Register(int group,uint owner,uint address)
+{
+    ClydeRenderer.Begin(group,owner,samples);
+    foreach(V p in samples)
+        ClydeRenderer.Observe((int)p.X,(int)p.Y,(int)p.Z,rotation,translation,160<<16,120<<16,256,1);
+    ClydeRenderer.End(address,address+256);
+}
+var anchor=new HleVertex{HasViewSpace=true,ViewX=64,ViewY=-36,ViewZ=873};
+var flags=new PrimFlags{PacketAddress=0x4000,Vehicle=true,OtIndex=64};
+Check(ClydeRenderer.Identify(0x96e5cbde58d3be7b)==3,"front");
+foreach(ulong hash in new ulong[]{0,0x185593e753c31622,0xae0f2ffb8029fbfe,0x8fb3b5c463350581,0x516e8ccf2063b356})
+    Check(ClydeRenderer.Identify(hash)<0,"native damaged panel");
+Register(3,123,0x80004000);
+Check(ClydeRenderer.Submit(sink,flags,anchor),"draw");
+int count=sink.Count;
+Check(count>200 && ClydeRenderer.Submit(sink,flags,anchor) && count==sink.Count,"once per part");
+Register(101,456,0x4000);
+Check(!ClydeRenderer.Submit(sink,flags,anchor),"other vehicle");
+Register(101,123,0x4000);
+Check(ClydeRenderer.Submit(sink,flags,anchor),"attached wheel");
+Register(8,123,0x4000);
+Check(!ClydeRenderer.Submit(sink,flags,new HleVertex()),"missing projection");
+Register(10,123,0x4000);
+GpuHle.DebugGameplayTick++;
+Check(!ClydeRenderer.Submit(sink,flags,anchor),"stale");
+Register(10,123,0x4000);
+Register(-1,123,0x4000);
+Check(!ClydeRenderer.Submit(sink,flags,anchor),"recycled");
+Register(10,123,0x4000);
+GpuHle.ResetSceneTracking();
+Check(!ClydeRenderer.Submit(sink,flags,anchor),"scene reset");
+
+if(args.Length==1) {
+    using var file=new BinaryReader(File.OpenRead(args[0]));
+    var ram=new PSMemory();
+    var cpu=new CpuContext{A0=0x80010000,S0=0x80011000};
+    ram.WriteU8(cpu.S0+4,2);
+    ram.WriteU32(cpu.A0+8,0x80012000);
+    ram.WriteU32(cpu.A0+0x1c,0x80004000);
+    ram.WriteU16(cpu.A0+2,256);
+    GpuHle.GameplayActive=true;
+    GpuHle.DebugGameplayTick=99;
+    Gte.WriteControl(24,160<<16);
+    Gte.WriteControl(25,120<<16);
+    Gte.WriteControl(26,256);
+    // 90 degree rotation about the axle, with suspension translation.
+    Gte.WriteControl(0,4096);
+    Gte.WriteControl(1,0);
+    Gte.WriteControl(2,0xf0000000);
+    Gte.WriteControl(3,0x10000000);
+    Gte.WriteControl(4,0);
+    int tested=0;
+    while(file.BaseStream.Position<file.BaseStream.Length) {
+        int id=file.ReadInt32(), n=file.ReadInt32();
+        byte[] data=file.ReadBytes(8*n);
+        data.CopyTo(ram.RamBuffer,0x12000);
+        ram.WriteU32(cpu.A0+4,(uint)n);
+        int depth=id>=100?3200:800;
+        Gte.WriteControl(6,8);
+        Gte.WriteControl(7,(uint)depth);
+        byte[] original=ram.Ram.ToArray();
+        V8Compat.TraceMeshRenderPre(cpu,ram);
+        for(int i=0;i<6;i++) Gte.Write(i,BitConverter.ToUInt32(data,i*4));
+        Gte.Execute(0x4A280030);
+        V8Compat.TraceMeshRenderPost(cpu,ram);
+        var first=new HleVertex{HasViewSpace=true,ViewX=BitConverter.ToInt16(data,0),
+            ViewY=8-BitConverter.ToInt16(data,4),ViewZ=depth+BitConverter.ToInt16(data,2)};
+        bool replaced=ClydeRenderer.Submit(sink,flags,first);
+        Check(replaced==(id is 3 or 8 or 10 or 12 or >=100),"disc group "+id);
+        if(replaced) Check(sink.LastDepth is >500 and <1100,"scene depth "+id);
+        Check(ram.Ram.SequenceEqual(original),"guest RAM changed");
+        tested++;
+    }
+    Check(tested==20,"incomplete fixture");
+    Console.WriteLine($"Disc fixture passed for {tested} groups using native RTPT");
+}
+
+var panels=new[]{3,8,10,12}.Concat(Enumerable.Range(100,10)).ToDictionary(i=>i,i=>new ClydeModel(i));
+foreach(var (id,model) in panels) {
+    Check(model.Indices.Count%3==0 && model.Points.Count>0 && model.Points.Count<model.Indices.Count,"triangles");
+    foreach(var p in model.Points)
+        Check(MathF.Abs(p.Normal.Length()-1)<.001f && float.IsFinite(p.Position.Length()),"unit normal "+id);
+}
+// Offline fixture uses the bank 1 slot pivots. Wheel bank 13 group 1 is a sample,
+// the runtime follows whichever wheel the guest actually selects.
+using var output=new BinaryWriter(File.Create("clyde.bin"));
+int[] parts=[3,8,10,12,101,101,101,101];
+int vertices=parts.Sum(i=>panels[i].Indices.Count);
+Console.WriteLine($"Clyde contract passed. Fixture triangles={vertices/3}");
+output.Write(vertices);
+for(int frame=0;frame<36;frame++) {
+    float angle=frame*MathF.Tau/36;
+    var camera=Matrix4x4.CreateTranslation(0,42,0)*Matrix4x4.CreateRotationY(angle)*
+        Matrix4x4.CreateRotationX(.22f)*Matrix4x4.CreateTranslation(0,0,645);
+    for(int i=0;i<parts.Length;i++) {
+        var local=Matrix4x4.CreateTranslation(0,-7711/256f,-5095/256f);
+        if(i==3) local=Matrix4x4.CreateTranslation(5395/256f,-7558/256f,-43527/256f)*local;
+        if(i>=4) {
+            float x=(i%2==0?-18973:19008)/256f,z=(i<6?24785:-25010)/256f;
+            local=Matrix4x4.CreateScale(.25f)*Matrix4x4.CreateTranslation(x,(702-3285)/256f,z);
+        }
+        foreach(var index in panels[parts[i]].Indices) {
+            var p=panels[parts[i]].Points[index];
+            var v=ClydeRenderer.Project(p,local*camera,new V(640,360,1750),1);
+            Check(v.ViewZ>0 && float.IsFinite(v.X+v.Y),"projection");
+            output.Write(v.X);output.Write(v.Y);output.Write(v.ViewZ);
+            output.Write(v.R);output.Write(v.G);output.Write(v.B);output.Write((byte)255);
+        }
+    }
+}
+
+sealed class Sink:IGpuBackend
+{
+    internal int Count;
+    internal float LastDepth;
+    public bool Ready=>true;
+    public void DrawTri(in HleVertex a,in HleVertex b,in HleVertex c,in PrimFlags f)
+    {
+        if(!f.Vehicle || !f.Gouraud || f.Textured || f.OtIndex!=64 || !a.HasViewSpace || !float.IsFinite(a.X+b.Y+c.Z))
+            throw new Exception("invalid submission");
+        Count++; LastDepth=a.ViewZ;
+    }
+    public void SetDrawEnv(in HleDrawEnv e)=>throw new NotSupportedException();
+    public void DrawRect(in HleRect r,in PrimFlags f)=>throw new NotSupportedException();
+    public void DrawLine(in HleVertex a,in HleVertex b,in PrimFlags f)=>throw new NotSupportedException();
+    public void FillRect(int x,int y,int w,int h,ushort c)=>throw new NotSupportedException();
+    public void CopyVram(int x,int y,int w,int h,int dx,int dy)=>throw new NotSupportedException();
+    public void WriteVram(int x,int y,int w,int h,ReadOnlySpan<ushort> px)=>throw new NotSupportedException();
+    public void ReadVram(int x,int y,int w,int h,Span<ushort> px)=>throw new NotSupportedException();
+    public void Flush()=>throw new NotSupportedException();
+    public void Present(in HleDispEnv disp)=>throw new NotSupportedException();
+}
