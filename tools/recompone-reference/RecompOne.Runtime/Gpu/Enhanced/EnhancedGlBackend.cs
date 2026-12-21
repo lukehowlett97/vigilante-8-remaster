@@ -1251,6 +1251,8 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
     readonly List<BufferedDeferredBatch> _deferredSky = [];
     int _uTexWindow, _uBlend, _uBlendOpaque, _uSetMask, _uCheckMask, _uPosBias, _uFbInv;
     int _uTextureSmoothing, _uTextureMipmaps, _uAnisotropy;
+    int _uCarX, _uCarY, _uCarZ, _uLampCount;
+    readonly int[] _lampLocations = new int[DetailRenderer.Lamps.Length];
     int _uOilX, _uOilZ, _uOilContacts, _oilRevision = -1;
     readonly int[] _oilContactLocations = new int[DetailRenderer.Contacts.Length];
     int _uEnhancedShadows, _uEnhancedParticles, _uEnhancedFog;
@@ -1524,6 +1526,12 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         _uTextureSmoothing = _gl.GetUniformLocation(_progPrim, "uTextureSmoothing");
         _uTextureMipmaps = _gl.GetUniformLocation(_progPrim, "uTextureMipmaps");
         _uAnisotropy = _gl.GetUniformLocation(_progPrim, "uAnisotropy");
+        _uCarX = _gl.GetUniformLocation(_progPrim, "uCarX");
+        _uCarY = _gl.GetUniformLocation(_progPrim, "uCarY");
+        _uCarZ = _gl.GetUniformLocation(_progPrim, "uCarZ");
+        _uLampCount = _gl.GetUniformLocation(_progPrim, "uLampCount");
+        for (int i=0; i<_lampLocations.Length; i++)
+            _lampLocations[i] = _gl.GetUniformLocation(_progPrim, $"uLamp[{i}]");
         _uOilX = _gl.GetUniformLocation(_progPrim, "uOilX");
         _uOilZ = _gl.GetUniformLocation(_progPrim, "uOilZ");
         _uOilContacts = _gl.GetUniformLocation(_progPrim, "uOilContacts");
@@ -2103,6 +2111,13 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
             if (f.Textured) tpage |= 1 << 26;
             else if (address >= 0x933d0 && address < 0x933d0 + 2304*28 &&
                      !f.SemiTrans && f.Gouraud) tpage |= 1 << 27;
+        }
+        if (DetailRenderer.Lighting && GpuHle.GameplayActive && v.HasViewSpace &&
+            !uiTexture && !f.Vehicle && !f.MeshReplacement) {
+            // Rev 1 route draws can lack a terrain atlas rectangle.
+            if (f.Material == HleMaterialKind.TerrainRoute) tpage |= 1 << 30;
+            else if (!f.SemiTrans && (f.Textured || (tpage & (1 << 27)) != 0))
+                tpage |= 1 << 29;
         }
         if (f.Vehicle) tpage |= 0x80000;
         if (f.N64RouteColor) tpage |= 0x200000;
@@ -5816,11 +5831,22 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
                     ? 1
                     : 0);
             PrimUniform1(_uAnisotropy, Math.Clamp(ConfigManager.View.AnisotropicFiltering, 1, 16));
-            if (DetailRenderer.EnvironmentEnabled && _oilRevision != DetailRenderer.ContactRevision) {
+            if ((DetailRenderer.EnvironmentEnabled || DetailRenderer.Lighting) && _oilRevision != DetailRenderer.ContactRevision) {
                 _oilRevision = DetailRenderer.ContactRevision;
                 Vector4 xAxis = DetailRenderer.WorldX, zAxis = DetailRenderer.WorldZ;
                 PrimUniform4(_uOilX, xAxis.X, xAxis.Y, xAxis.Z, xAxis.W);
                 PrimUniform4(_uOilZ, zAxis.X, zAxis.Y, zAxis.Z, zAxis.W);
+                if (DetailRenderer.Lighting) {
+                    var car = DetailRenderer.ViewToCar;
+                    PrimUniform4(_uCarX, car.M11, car.M21, car.M31, car.M41);
+                    PrimUniform4(_uCarY, car.M12, car.M22, car.M32, car.M42);
+                    PrimUniform4(_uCarZ, car.M13, car.M23, car.M33, car.M43);
+                    PrimUniform1(_uLampCount, DetailRenderer.LampCount);
+                    for (int i=0; i<DetailRenderer.LampCount; i++) {
+                        Vector4 lamp = DetailRenderer.Lamps[i];
+                        PrimUniform4(_lampLocations[i], lamp.X, lamp.Y, lamp.Z, lamp.W);
+                    }
+                }
                 PrimUniform1(_uOilContacts, DetailRenderer.ContactCount);
                 for (int i = 0; i < DetailRenderer.ContactCount; i++) {
                     Vector4 a = DetailRenderer.Contacts[i];

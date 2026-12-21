@@ -225,6 +225,8 @@ internal static class GlShaders
         uniform int uOilContacts;
         uniform vec4 uOilX, uOilZ;
         uniform vec4 uOilContact[16];
+        uniform vec4 uCarX, uCarY, uCarZ, uLamp[4];
+        uniform int uLampCount;
 
         // Texpage flag bits, packed by the vertex shader (see vFlags there).
         #define vDither          ((vFlags >> 10) & 1)
@@ -707,6 +709,35 @@ internal static class GlShaders
                 return uBlend;
             return vec4(0.25, 0.25, 0.25, 1.0);
         }
+        // Terrain receivers only. Car space has +Y down and +Z forward.
+        vec3 litGround(vec3 base) {
+            vec4 view=vec4(vOilView,1.);
+            vec3 car=vec3(dot(uCarX,view),dot(uCarY,view),dot(uCarZ,view));
+            float travel=car.z-171.;
+            float beam=0.;
+            if(travel>0. && travel<1650.) {
+                vec2 q=vec2(abs(car.x)-51.-travel*.063,car.y+14.-travel*.092);
+                q/=vec2(27.,21.)+travel*vec2(.27,.18);
+                beam=exp(-dot(q,q)*1.8)*smoothstep(0.,135.,travel)
+                    *(1.-smoothstep(420.,1650.,travel));
+            }
+            vec3 tail=vec3(abs(car.x)-52.,car.y+17.,car.z+161.)/vec3(68.,91.,126.);
+            float red=exp(-dot(tail,tail)*1.45)*(1.-smoothstep(-165.,-125.,car.z));
+            float flood=0.;
+            for(int i=0;i<uLampCount;i++) {
+                vec3 d=(vOilView-uLamp[i].xyz)/uLamp[i].w;
+                flood+=max(0.,exp(-dot(d,d)*3.)-.045);
+            }
+            vec3 energy=vec3(.95,.82,.52)*beam+vec3(.99,.08,.02)*red+
+                        vec3(1.,.48,.11)*min(1.,flood);
+            // Compress highlights on snow and other bright receivers.
+            // Use one gain for all channels to preserve the colour of the beam.
+            float peak=max(base.r,max(base.g,base.b));
+            vec3 added=(base+vec3(.23))*energy;
+            float gain=1.-.85*smoothstep(.30,.73,peak);
+            return base+added*gain;
+        }
+
         float gravelHash(vec2 p) {
             vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
             q += dot(q,q.yzx + 33.33);
@@ -824,6 +855,8 @@ internal static class GlShaders
                     stockPaintCorrection(vertexColor.rgb));
                 if ((vFlags & (1 << 27)) != 0)
                     corrected = oilGround(corrected,vec2(0.),true);
+                if ((vFlags & ((1 << 29) | (1 << 30))) != 0)
+                    corrected = litGround(corrected);
                 float materialAlpha = vMaterial == MaterialWaterBase
                     ? 0.6901960784
                     : uSetMask;
@@ -1112,6 +1145,8 @@ internal static class GlShaders
                     smoothstep(1.,18.,sampleUV.y-float(vUvBounds.y)));
             if ((vFlags & (1 << 26)) != 0 && vTerrainMipRect.z > 0.0)
                 corrected = oilGround(corrected, sampleUV, false);
+            if ((vFlags & (1 << 30)) != 0 || ((vFlags & (1 << 29)) != 0 && vTerrainMipRect.z > 0.0))
+                corrected = litGround(corrected);
             float materialAlpha = vMaterial == MaterialWaterSurface
                 ? 0.5019607843
                 : max(texel.a, uSetMask);

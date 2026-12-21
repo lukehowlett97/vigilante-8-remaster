@@ -12,6 +12,7 @@ static void Check(bool ok,string text)
 }
 
 Environment.SetEnvironmentVariable("RECOMPONE_CLYDE_2026","1");
+Environment.SetEnvironmentVariable("RECOMPONE_LIGHTS_2026","1");
 var sink=new Sink();
 GpuHle.GameplayActive=true;
 GpuHle.DebugGameplayTick=45;
@@ -31,6 +32,7 @@ Check(DetailRenderer.Identify(0x96e5cbde58d3be7b)==3,"front");
 foreach(ulong hash in new ulong[]{0,0x185593e753c31622,0xae0f2ffb8029fbfe,0x8fb3b5c463350581,0x516e8ccf2063b356})
     Check(DetailRenderer.Identify(hash)<0,"native damaged panel");
 Register(3,123,0x80004000);
+Check(V.Transform(new V(51,-14,971),DetailRenderer.ViewToCar)==new V(51,-14,171),"lamp transform");
 Check(DetailRenderer.Submit(sink,flags,anchor),"draw");
 Check(sink.Center==(672f,376f),"VRAM draw offset");
 int count=sink.Count;
@@ -46,6 +48,7 @@ GpuHle.DebugGameplayTick++;
 Check(DetailRenderer.Submit(sink,flags,anchor),"heartbeat precedes previous table submission");
 Register(10,123,0x5000);
 Check(!DetailRenderer.Submit(sink,flags,anchor),"retired ordering table");
+Check(DetailRenderer.ViewToCar==default,"retired lights");
 GpuHle.DebugGameplayTick+=2;
 flags.PacketAddress=0x5000;
 Check(!DetailRenderer.Submit(sink,flags,anchor),"stale");

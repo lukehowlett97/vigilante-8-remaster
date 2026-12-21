@@ -7,7 +7,7 @@ namespace RecompOne.Runtime.Hle;
 // The original game owns the pivots and switches each panel independently.
 internal sealed partial class DetailMesh
 {
-    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon }
+    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon, TailLed }
     internal readonly record struct Point(V Position, V Normal, Finish Surface);
     readonly List<Point> corners = [];
     internal readonly List<Point> Points = [];
@@ -236,6 +236,11 @@ internal sealed partial class DetailMesh
             foreach(int z in new[]{-123,-6}) Box(Black,new(s*41,-82,z),new(4,6,6));
             Box(Chrome,new(s*56,-17,-159),new(23,19,3));
             for(int i=0;i<3;i++) Box(i==2?Finish.Amber:Finish.Red,new(s*(49+i*7),-17,-161),new(6,16,2));
+            if(DetailRenderer.Lighting) {
+                // Recessed red lenses with bright horizontal light bars.
+                foreach(int y in new[]{-22,-17,-12})
+                    Box(Finish.TailLed,new(s*52,y,-162.4f),new(11,1.5f,1));
+            }
             Box(Black,new(s*52,21,-162),new(10,6,15));
         }
     }

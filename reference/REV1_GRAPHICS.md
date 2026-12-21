@@ -278,3 +278,30 @@ Ski Resort finished at 1530 with no Oil2026 draws. These short unthrottled
 runs do not establish long-session stability or split-screen behaviour.
 The installed comparison/index.html uses lossless 2340 by 1316 captures
 at presentation frames 1010 and 1120 with Phase 2 disabled and enabled.
+
+### Phase 3 lighting
+
+Run play_phase3.cmd to enable RECOMPONE_LIGHTS_2026 and chain through
+play_phase2.cmd. Run play_phase2.cmd directly for the previous appearance.
+Use comparison/index.html for paired Windows captures at frames 930, 1010
+and 1120. The two replays share an input script and seed but can differ
+in individual effects and AI movement.
+
+The renderer inverts the nearest intact Clydesdale nose pose each tick.
+Two forward beams and rear spill affect identified terrain and route
+surfaces. There is no light occlusion pass or connection to braking.
+The rear lenses have three thin light bars each. Oil Fields supports four
+nearby work lights. Paint and glass use a camera-relative view of a
+procedural sky, with sunset colours for Oil Fields and a daylight palette
+elsewhere. The reflections omit other vehicles and buildings. Original
+physics, visibility, game state and input timing remain under guest control.
+
+The isolated Windows build passed ClydeContract including the inverse
+transform and next-tick reset. Mesa checks include headlight symmetry,
+range, road and terrain admission, tail colour and isolated work lighting.
+The Oil Fields Arcade replay finished at poll 1960. Slick Clyde's Quest
+briefing accepted Cross at briefing poll 90 and progressed to driving,
+pause/quit and title. The transition checker passed at sample 840 and
+the script exited at poll 2020. This covers the introductory briefing.
+No ending movie, full campaign, split screen or extended session was tested.
+Ski Resort finished at poll 1390 with reduced glare and no refinery lights.

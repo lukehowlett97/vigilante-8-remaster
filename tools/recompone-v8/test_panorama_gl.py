@@ -36,14 +36,14 @@ class PanoramaTest(unittest.TestCase):
             cls.program[name].value = value
 
     def draw(self, wrap, replacement, smooth, *, true_color=0, world=0, mip=False,
-             mipmaps=0, modulation=128, bias=0.0, oil=False):
+             mipmaps=0, modulation=128, bias=0.0, oil=False, lights=False, road=False):
         self.program['uTrueColor'].value = true_color
         if 'uWorldTrueColor' in self.program:
             self.program['uWorldTrueColor'].value = world
         self.program['uTextureMipmaps'].value = mipmaps
         mip_rect = (0, 0, 8, 8) if mip else (0, 0, 0, 0)
         self.program['uTextureSmoothing'].value = smooth
-        flags = 0x100 | (wrap << 25) | (oil << 26)
+        flags = 0x100 | (wrap << 25) | (oil << 26) | (lights << 29) | (road << 30)
         rect = (0, 0, 1024, 1) if replacement else (0, 0, 0, 0)
         vertices = b''.join(struct.pack('=2f3i26f', x, y, modulation * 0x010101, 0, flags,
                                         x-64, 0, 1, 100, 0.5, 0, 0, 0, 0, 0, 255, 0,
@@ -96,6 +96,26 @@ class PanoramaTest(unittest.TestCase):
         self.assertEqual(pixel(mip=True, mipmaps=1), bytes((40, 60, 180)))
         self.program['uOilContacts'].value = 0
         self.program['uEnhancedShadows'].value = 0
+        # Put the receiver at a known car-local offset via the translation column.
+        def light(x, y, z):
+            for axis, value in zip('XYZ', (x,y,z)):
+                self.program['uCar'+axis].value = (0,0,0,value)
+            return pixel(lights=True, mip=True, mipmaps=1)
+        unlit = pixel(mip=True, mipmaps=1)
+        self.assertEqual(light(0,0,0), unlit)
+        self.assertGreater(light(70,14,471)[0], unlit[0])
+        self.assertEqual(light(-70,14,471), light(70,14,471))
+        self.assertEqual(pixel(lights=True), pixel())
+        self.assertGreater(pixel(road=True)[0], pixel()[0])
+        self.assertEqual(pixel(mip=True, mipmaps=1), unlit)
+        self.assertEqual(light(600,14,471), unlit)
+        self.assertEqual(light(70,14,2200), unlit)
+        tail = light(52,10,-185)
+        self.assertGreater(tail[0]-unlit[0], tail[1]-unlit[1])
+        self.program['uLamp'].write(struct.pack('=16f',0,0,0,400,*([0]*12)))
+        self.program['uLampCount'].value = 1
+        self.assertGreater(light(0,0,0)[0], unlit[0])
+        self.program['uLampCount'].value = 0
         terrain.release()
 
     def test_edges(self):

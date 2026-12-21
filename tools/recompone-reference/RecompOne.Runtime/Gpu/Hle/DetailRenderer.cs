@@ -15,6 +15,13 @@ internal static class DetailRenderer
     internal static bool OilActive { get; private set; }
     internal static Vector4 WorldX, WorldZ;
     internal static bool NeedsCamera;
+    internal static readonly bool Lighting =
+        Environment.GetEnvironmentVariable("RECOMPONE_LIGHTS_2026") == "1";
+    internal static readonly Vector4[] Lamps = new Vector4[4];
+    internal static int LampCount;
+    internal static Matrix4x4 ViewToCar;
+    static float nearestCar;
+    static bool loggedLights;
     static readonly HashSet<int> loggedProps = [];
     internal static readonly Vector4[] Contacts = new Vector4[16];
     internal static int ContactCount { get; private set; }
@@ -54,7 +61,9 @@ internal static class DetailRenderer
     {
         Packets.Clear(); Owners.Clear(); pending=null; tick=-1;
         OilActive=false;
-        ContactCount=0;
+        ContactCount=LampCount=0;
+        ViewToCar=default;
+        nearestCar=float.PositiveInfinity;
         ContactRevision++;
     }
 
@@ -65,7 +74,7 @@ internal static class DetailRenderer
             tick=GpuHle.DebugGameplayTick;
             OilActive=EnvironmentEnabled && GpuHle.GameplayActive &&
                 Dispatch.Dispatcher.ActiveNames.Contains("OILFIELD", StringComparer.OrdinalIgnoreCase);
-            NeedsCamera=OilActive;
+            NeedsCamera=OilActive || (Lighting && GpuHle.GameplayActive);
         }
         pending=group<0 ? null : new Draw(group,owner,source);
         if(group is 3 or 8 or 10) Owners.Add(owner);
@@ -91,6 +100,30 @@ internal static class DetailRenderer
         pending=null;
         if(start==0 || end<=start || end-start>65536) return;
         if(d is null && Packets.Count==0) return;
+        if(Lighting && d is { Samples:>=3, Invalid:false } && d.Pose.M43>1) {
+            // Select the closest intact nose, using its own local lamp axes.
+            float distance=d.Pose.Translation.LengthSquared();
+            if(d.Group==3 && distance<nearestCar && Matrix4x4.Invert(d.Pose,out var inverse)) {
+                ViewToCar=inverse;
+                nearestCar=distance;
+                ContactRevision++;
+            }
+            if(OilActive && d.Group is 241 or 231) {
+                V bulb=d.Group==241 ? new(401,674,0) : new(0,-25,124);
+                V centre=V.Transform(bulb,d.Pose);
+                int index=LampCount;
+                if(index==Lamps.Length) {
+                    index=0;
+                    for(int i=1;i<Lamps.Length;i++)
+                        if(Lamps[i].Z>Lamps[index].Z) index=i;
+                }
+                if(LampCount<Lamps.Length || Lamps[index].Z>centre.Z) {
+                    Lamps[index]=new(centre,d.Group==241 ? 790 : 460);
+                    LampCount=Math.Min(LampCount+1,Lamps.Length);
+                    ContactRevision++;
+                }
+            }
+        }
         if(OilActive && d is { Samples:>=3, Invalid:false }) {
             (float y,float radius) = d.Group switch {
                 8 => (31,138), 214 => (821,315), 215 or 223 => (0,99),
@@ -136,6 +169,36 @@ internal static class DetailRenderer
         float gloss=MathF.Pow(MathF.Max(0,V.Dot(reflection,Sun)),42);
         float edge=MathF.Pow(1-Math.Clamp(V.Dot(eye,normal),0,1),4);
         float light=.46f+.64f*MathF.Max(0,V.Dot(normal,Sun));
+        if(Lighting && GpuHle.GameplayActive) {
+            V x=new(WorldX.X,WorldX.Y,WorldX.Z), z=new(WorldZ.X,WorldZ.Y,WorldZ.Z);
+            V down=V.Cross(z,x);
+            if(down.LengthSquared() is >.8f and <1.2f) {
+                // Approximate a horizon and sun in world coordinates so highlights
+                // move across the curved panels when the camera turns.
+                V sun=V.Normalize(-.61f*x-(OilActive ? .28f : .86f)*down+.74f*z);
+                float height=-V.Dot(reflection,down);
+                float horizon=MathF.Exp(-MathF.Abs(height)*9);
+                float alignment=MathF.Max(0,V.Dot(reflection,sun));
+                V ground=OilActive ? new(86,43,23) : new(57,62,67);
+                V skyColor=OilActive ? new(79,58,111) : new(70,142,218);
+                V tint=OilActive ? new(255,123,42) : new(186,221,255);
+                env=V.Lerp(ground,skyColor,Math.Clamp(.5f+height*5,0,1))
+                    +tint*(horizon*(.56f+alignment)+1.65f*MathF.Pow(alignment,14))
+                    +new V(96,118,145)*strip;
+                gloss=MathF.Pow(alignment,64);
+                light=.44f+.74f*MathF.Max(0,V.Dot(normal,sun))+.18f*MathF.Max(0,-V.Dot(normal,down));
+                if(f==Finish.Glass) {
+                    float azimuth=V.Dot(reflection,x)+.48f*V.Dot(reflection,z);
+                    float cloud=.60f+.14f*MathF.Sin(azimuth*7)+.06f*MathF.Sin(azimuth*17);
+                    float streak=MathF.Exp(-MathF.Abs(height-cloud)*18);
+                    return new V(4,9,17)+env*(.44f+.44f*edge)+tint*(.42f*streak)+new V(240*gloss);
+                }
+                if(f==Finish.Paint) return new V(4,83,132)*light+env*(.38f+.58f*edge)+new V(250*gloss);
+                if(f==Finish.Lamp) return new V(255,251,219);
+                if(f==Finish.Red) return new V(255,47,26);
+                if(f==Finish.Beacon) return new V(255,72+55*MathF.Cos(tick*.09f),14);
+            }
+        }
         return f switch {
             Finish.Steel => new V(62,67,74)*light+env*.12f,
             Finish.Oxide => new V(176,61,25)*light+env*.07f,
@@ -153,6 +216,7 @@ internal static class DetailRenderer
             Finish.Alloy => new V(145,151,156)*light+env*.28f,
             Finish.Rubber => new V(30,32,37)*light+new V(edge*10),
             Finish.Lamp => new V(255,234,181),
+            Finish.TailLed => new V(255,164,113),
             Finish.Red => new V(212,19,14)*light+new V(42,0,0),
             Finish.Amber => new V(255,120,9),
             Finish.Stripe => new V(203,48,20)*light,
@@ -161,11 +225,15 @@ internal static class DetailRenderer
         };
     }
 
-    internal static HleVertex Project(DetailMesh.Point p,Matrix4x4 pose,V lens,float scale)
+    internal static HleVertex Project(DetailMesh.Point p,Matrix4x4 pose,V lens,float scale,bool rear=false)
     {
         V v=V.Transform(p.Position,pose)*scale;
         V n=V.Normalize(V.TransformNormal(p.Normal,pose));
         V rgb=V.Clamp(Shade(p.Surface,v,n),V.Zero,new V(255));
+        if(Lighting && rear && p.Position.Z < -135 && p.Position.Z > -179 && p.Surface is Finish.Chrome or Finish.Paint or Finish.Black) {
+            V delta=new(MathF.Abs(p.Position.X)-52,p.Position.Y+17,p.Position.Z+161);
+            rgb=V.Min(new V(255),rgb+new V(172,15,4)*MathF.Exp(-delta.LengthSquared()/540));
+        }
         return new HleVertex {
             X=lens.X+lens.Z*v.X/v.Z,Y=lens.Y+lens.Z*v.Y/v.Z,
             ViewX=v.X,ViewY=v.Y,ViewZ=v.Z,Z=v.Z,PerspectiveW=v.Z,
@@ -210,7 +278,7 @@ internal static class DetailRenderer
             // Raw GTE projection centres refer to the unshifted viewport.
             V viewport=new(anchor.ProjectionCenterX,anchor.ProjectionCenterY,d.Lens.Z);
             for(int i=0;i<points.Count;i++) {
-                buffer[i]=Project(points[i],d.Pose,viewport,sceneScale);
+                buffer[i]=Project(points[i],d.Pose,viewport,sceneScale,d.Group==10);
                 if(buffer[i].ViewZ<=1 || !float.IsFinite(buffer[i].X+buffer[i].Y)) {
                     d.Invalid=true; return false;
                 }
@@ -221,6 +289,10 @@ internal static class DetailRenderer
             for(int i=0;i<indices.Count;i+=3)
                 backend.DrawTri(buffer[indices[i]],buffer[indices[i+1]],buffer[indices[i+2]],material);
             d.Sent=true;
+            if(Lighting && !loggedLights && d.Group==3 && ViewToCar.M44!=0) {
+                Console.Error.WriteLine($"[Lights2026] nose={d.Pose.Translation} lamps={LampCount} tick={tick}");
+                loggedLights=true;
+            }
             if(scenery && loggedProps.Add(d.Group))
                 Console.Error.WriteLine($"[Oil2026] group={d.Group-200} triangles={indices.Count/3} tick={tick}");
             if(!scenery && logged++<32)
