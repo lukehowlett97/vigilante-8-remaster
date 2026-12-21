@@ -25,13 +25,14 @@ void Register(int group,uint owner,uint address)
         ClydeRenderer.Observe((int)p.X,(int)p.Y,(int)p.Z,rotation,translation,160<<16,120<<16,256,1);
     ClydeRenderer.End(address,address+256);
 }
-var anchor=new HleVertex{HasViewSpace=true,ViewX=64,ViewY=-36,ViewZ=873};
+var anchor=new HleVertex{HasViewSpace=true,ProjectionCenterX=672,ProjectionCenterY=376,ViewX=64,ViewY=-36,ViewZ=873};
 var flags=new PrimFlags{PacketAddress=0x4000,Vehicle=true,OtIndex=64};
 Check(ClydeRenderer.Identify(0x96e5cbde58d3be7b)==3,"front");
 foreach(ulong hash in new ulong[]{0,0x185593e753c31622,0xae0f2ffb8029fbfe,0x8fb3b5c463350581,0x516e8ccf2063b356})
     Check(ClydeRenderer.Identify(hash)<0,"native damaged panel");
 Register(3,123,0x80004000);
 Check(ClydeRenderer.Submit(sink,flags,anchor),"draw");
+Check(sink.Center==(672f,376f),"VRAM draw offset");
 int count=sink.Count;
 Check(count>200 && ClydeRenderer.Submit(sink,flags,anchor) && count==sink.Count,"once per part");
 Register(101,456,0x4000);
@@ -42,7 +43,13 @@ Register(8,123,0x4000);
 Check(!ClydeRenderer.Submit(sink,flags,new HleVertex()),"missing projection");
 Register(10,123,0x4000);
 GpuHle.DebugGameplayTick++;
+Check(ClydeRenderer.Submit(sink,flags,anchor),"heartbeat precedes previous table submission");
+Register(10,123,0x5000);
+Check(!ClydeRenderer.Submit(sink,flags,anchor),"retired ordering table");
+GpuHle.DebugGameplayTick+=2;
+flags.PacketAddress=0x5000;
 Check(!ClydeRenderer.Submit(sink,flags,anchor),"stale");
+flags.PacketAddress=0x4000;
 Register(10,123,0x4000);
 Register(-1,123,0x4000);
 Check(!ClydeRenderer.Submit(sink,flags,anchor),"recycled");
@@ -101,10 +108,10 @@ foreach(var (id,model) in panels) {
     foreach(var p in model.Points)
         Check(MathF.Abs(p.Normal.Length()-1)<.001f && float.IsFinite(p.Position.Length()),"unit normal "+id);
 }
-// Offline fixture uses the bank 1 slot pivots. Wheel bank 13 group 1 is a sample,
+// Offline fixture uses the bank 1 slot pivots. Wheel bank 13 group 5 matched the live run,
 // the runtime follows whichever wheel the guest actually selects.
 using var output=new BinaryWriter(File.Create("clyde.bin"));
-int[] parts=[3,8,10,12,101,101,101,101];
+int[] parts=[3,8,10,105,105,105,105];
 int vertices=parts.Sum(i=>panels[i].Indices.Count);
 Console.WriteLine($"Clyde contract passed. Fixture triangles={vertices/3}");
 output.Write(vertices);
@@ -114,9 +121,9 @@ for(int frame=0;frame<36;frame++) {
         Matrix4x4.CreateRotationX(.22f)*Matrix4x4.CreateTranslation(0,0,645);
     for(int i=0;i<parts.Length;i++) {
         var local=Matrix4x4.CreateTranslation(0,-7711/256f,-5095/256f);
-        if(i==3) local=Matrix4x4.CreateTranslation(5395/256f,-7558/256f,-43527/256f)*local;
-        if(i>=4) {
-            float x=(i%2==0?-18973:19008)/256f,z=(i<6?24785:-25010)/256f;
+
+        if(i>=3) {
+            float x=(i%2==1?-18973:19008)/256f,z=(i<5?24785:-25010)/256f;
             local=Matrix4x4.CreateScale(.25f)*Matrix4x4.CreateTranslation(x,(702-3285)/256f,z);
         }
         foreach(var index in panels[parts[i]].Indices) {
@@ -133,12 +140,13 @@ sealed class Sink:IGpuBackend
 {
     internal int Count;
     internal float LastDepth;
+    internal (float,float) Center;
     public bool Ready=>true;
     public void DrawTri(in HleVertex a,in HleVertex b,in HleVertex c,in PrimFlags f)
     {
-        if(!f.Vehicle || !f.Gouraud || f.Textured || f.OtIndex!=64 || !a.HasViewSpace || !float.IsFinite(a.X+b.Y+c.Z))
+        if(!f.VehicleReplacement || !f.Vehicle || !f.Gouraud || f.Textured || f.OtIndex!=64 || !a.HasViewSpace || !float.IsFinite(a.X+b.Y+c.Z))
             throw new Exception("invalid submission");
-        Count++; LastDepth=a.ViewZ;
+        Count++; Center=(a.ProjectionCenterX,a.ProjectionCenterY); LastDepth=a.ViewZ;
     }
     public void SetDrawEnv(in HleDrawEnv e)=>throw new NotSupportedException();
     public void DrawRect(in HleRect r,in PrimFlags f)=>throw new NotSupportedException();

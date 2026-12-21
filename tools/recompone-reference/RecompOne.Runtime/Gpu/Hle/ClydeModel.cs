@@ -245,7 +245,7 @@ internal sealed class ClydeModel
         switch(group) {
             case 3: Nose(); break;
             case 8: Door(); break;
-            case 10: Tail(); break;
+            case 10: Tail(); Wheel(new V(21,-29,-170),Z,26,17,true); break;
             case 12: Wheel(V.Zero,Z,26,17,true); break;
             case >=100 and <110:
                 (int r,int w)[] sizes=[(89,88),(103,78),(165,120),(165,256),(149,108),

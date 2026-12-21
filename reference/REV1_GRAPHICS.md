@@ -192,8 +192,8 @@ the previous capture. The new sky has only been checked offline.
 
 The separate Windows Phase 1 preview uses the refinery pack as pack.
 Open model/index.html to inspect the offline turntable. The 36 camera
-positions use the runtime's mesh generator and vertex lighting, sample
-wheel group 1, and slot offsets from COMMON bank 1. The preview omits
+positions use the runtime's mesh generator and vertex lighting, the observed
+wheel group 5, and slot offsets from COMMON bank 1. The preview omits
 game postprocessing, the arena, weapon models and damage. It is not
 gameplay evidence.
 
@@ -230,7 +230,21 @@ The fixture is optional and local. It exercises 20 original vertex groups
 through synthetic objects, the mesh pre/post hooks, an RTPT rotation and
 a recording backend. The test checks RAM equality, ownership, projection,
 depth, duplicate suppression, damage fallback and scene reset. The 10,092
-triangle turntable uses a separate depth-tested rasterizer. Neither test
-proves that live packet ownership, steering, suspension, weapons, damage,
-split screen or frame times are correct. Inspect [Clyde2026] log lines
-and captures in a future authorized play session.
+triangle turntable uses a separate depth-tested rasterizer. The first live
+test exposed two issues that the original fixture missed. The gameplay
+heartbeat advances before the preceding ordering table is consumed. Accept
+that one-tick difference until the next mesh build retires the old table.
+Use the packet anchor's draw offset for the replacement viewport. Generated
+geometry requires its own depth test and cannot reuse the trigger triangle's
+winding. The intact rear includes the spare in group 10. The separate group
+12 was absent from the intact player draw.
+
+On Dec 21, the isolated Windows build rendered the Clydesdale in Oil Fields
+and Ski Resort. Both traces showed groups 3, 8, 10 and four group 105 wheels.
+Oil Fields ended normally at poll 1300 and Ski Resort at poll 4700 with a
+last sample at tick 3960. Neither logged a fatal error or malformed gameplay
+packet. The Ski Resort run did not log a crossing of the original terrain
+bank limit. The captured Ski Resort frame shows the roof weapon. Live
+damage transitions, split screen and sustained frame rate remain unverified.
+See gameplay/index.html in the Phase 1 folder for the Windows captures.
+The earlier runtime and turntable are in backup-before-live21.

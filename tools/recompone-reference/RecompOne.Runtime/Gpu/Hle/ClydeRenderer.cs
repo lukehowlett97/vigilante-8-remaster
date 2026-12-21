@@ -129,7 +129,10 @@ internal static class ClydeRenderer
 
     internal static bool Submit(IGpuBackend backend,PrimFlags flags,in HleVertex anchor)
     {
-        if(!flags.Vehicle || !GpuHle.GameplayActive || tick!=GpuHle.DebugGameplayTick ||
+        // Rev 1 advances the gameplay heartbeat before submitting the last
+        // completed ordering table. Begin clears it on the next mesh build.
+        int age=GpuHle.DebugGameplayTick-tick;
+        if(!flags.Vehicle || !GpuHle.GameplayActive || age is <0 or >1 ||
             !Packets.TryGetValue(flags.PacketAddress&0x1fffff,out var d) ||
             !Owners.Contains(d.Owner) || d.Invalid) return false;
         if(d.Sent) return true;
@@ -152,13 +155,16 @@ internal static class ClydeRenderer
             // Rev 1 loads wheel translation at 2^10 units versus 2^8 for
             // body panels. Normalize depth after comparing the native anchor.
             float sceneScale=d.Group>=100 ? .25f : 1f;
+            // The packet anchor includes the active VRAM draw offset.
+            // Raw GTE projection centres refer to the unshifted viewport.
+            V viewport=new(anchor.ProjectionCenterX,anchor.ProjectionCenterY,d.Lens.Z);
             for(int i=0;i<points.Count;i++) {
-                buffer[i]=Project(points[i],d.Pose,d.Lens,sceneScale);
+                buffer[i]=Project(points[i],d.Pose,viewport,sceneScale);
                 if(buffer[i].ViewZ<=1 || !float.IsFinite(buffer[i].X+buffer[i].Y)) {
                     d.Invalid=true; return false;
                 }
             }
-            var material=new PrimFlags {Vehicle=true,Gouraud=true,Material=HleMaterialKind.Opaque,
+            var material=new PrimFlags {Vehicle=true,VehicleReplacement=true,Gouraud=true,Material=HleMaterialKind.Opaque,
                 OtIndex=flags.OtIndex,PacketAddress=flags.PacketAddress};
             var indices=model.Indices;
             for(int i=0;i<indices.Count;i+=3)

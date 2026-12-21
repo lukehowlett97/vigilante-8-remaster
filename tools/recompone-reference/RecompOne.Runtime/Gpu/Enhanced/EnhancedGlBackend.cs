@@ -3487,7 +3487,9 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
     {
         if (ClipAgainstNearPlane(a, b, c, f, authoredUv)) return;
         if (CullByPs1WorldObjectWinding(a, b, c, f)) return;
-        if (CullByPacketNclip(a, b, c, f)) return;
+        // Generated surfaces have their own topology, unrelated to the
+        // winding and draw order of the one packet that triggered them.
+        if (!f.VehicleReplacement && CullByPacketNclip(a, b, c, f)) return;
         if (TraceModalRects && GpuHle.NativeModalActive && _modalTriLines++ < 300)
         {
             float lo = Math.Min(a.X, Math.Min(b.X, c.X));
@@ -3697,7 +3699,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
             f.Material != HleMaterialKind.ScreenEffect &&
             (f.Material != HleMaterialKind.WaterBase || DiagnosticWaterBaseDepthWrite);
         bool sourceOpaqueDepthTest =
-            (f.N64RouteDepthCompare || SceneryDepthCompare && UsesSceneryDepthCompare(f, coherentRasterDepth)) &&
+            (f.VehicleReplacement || f.N64RouteDepthCompare || SceneryDepthCompare && UsesSceneryDepthCompare(f, coherentRasterDepth)) &&
             !f.SemiTrans &&
             coherentRasterDepth;
         bool dreamcastTerrainDepth =
