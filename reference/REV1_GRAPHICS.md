@@ -326,3 +326,47 @@ with 16 generic "not implemented" messages. Oil Fields reached poll 1960
 without them. No fatal or malformed gameplay packets appeared in either
 log. The repair does not extend the terrain horizon beneath distant props.
 Split screen, longer sessions and other maps remain unverified.
+
+### Phase 3 extended terrain
+
+Run play_phase3.cmd for the higher settings. Run play_phase3_standard.cmd
+for the previous range and quality while keeping Phase 3 lighting. Both
+launchers use the same saves in the same folder. The new launcher sets
+RECOMPONE_DISTANCE_2026=1 for its child process. In Enhanced, this requests
+4x internal scale, 4x MSAA and 16x anisotropic filtering. It leaves the
+saved preset values alone. The menus still offer the standard presets.
+
+In single-view widescreen gameplay, the Rev 1 hook rebuilds only the two
+outer corners of the last terrain pass. The 80-cell camera rays can reach
+96 cells, with independent limits for signed coordinates and map edges.
+The grid still rounds to eight cells. The target is a projection distance,
+so the visible change varies with the camera, hills and fog. The hook
+adjusts the native depth cue for this pass and restores it afterwards.
+It reserves the sky bucket by limiting the far terrain sorting index.
+The earlier terrain passes, object visibility, physics and timing are
+unchanged. The enhancement leaves split-screen terrain at native range.
+
+For a single-view scripted Arcade run set RECOMPONE_TRACE_DISTANCE=1 and
+RECOMPONE_TRACE_TERRAIN_TABLES=1. Run the checker from the checkout.
+
+```sh
+python3 tools/recompone-v8/check_ground_tables.py --distance skiD3.log oilD3.log
+```
+
+The first range experiment reverted both corners on diagonal views. The
+second kept independent limits but recorded link repairs on 231 Ski Resort
+ticks starting at tick 3279. The next build bounded the sorting index.
+Ski Resort completed 4700 input polls with 4041 complete tables, a mean
+target of 94.79 cells and a peak of 1422 of 2304 G3 packets. The replay
+took a different late route and never hit the sorting bound. This test
+does not establish the cause of the earlier repairs. Check future logs
+for TerrainRecovery and capture the vehicle position when it appears.
+
+Oil Fields completed 2100 input polls with 1513 complete tables, a mean
+target of 94.33 cells and a peak of 1276 G3 packets. Neither final trace
+needed link recovery. On the RX 6600 XT the median of 60-frame mean times
+after frame 900 rose from 11.8 to 15.1 ms on Ski Resort and from 14.0 to
+15.4 ms on Oil Fields. These are unthrottled samples from different runs
+with different output sizes. They do not predict live frame pacing.
+Both installed launchers passed the SLUS_005.10 source probe. The previous
+DLL and launcher are in backup-before-distance in the Phase 3 folder.

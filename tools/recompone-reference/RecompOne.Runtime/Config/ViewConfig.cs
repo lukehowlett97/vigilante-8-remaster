@@ -71,9 +71,13 @@ public class ViewConfig
         set => SetBool("HighResolution3D", value);
     }
 
+    static readonly bool phase3 = Environment.GetEnvironmentVariable("RECOMPONE_DISTANCE_2026") == "1";
+    internal bool Phase3Distance => phase3 && !IsV82 && HighResolution3D &&
+        GraphicsPreset.Equals("Enhanced", StringComparison.OrdinalIgnoreCase);
+
     public int InternalResolutionScale
     {
-        get => Math.Clamp(GetInt("InternalResolutionScale", 3), 1, 4);
+        get => Phase3Distance ? 4 : Math.Clamp(GetInt("InternalResolutionScale", 3), 1, 4);
         set => SetInt("InternalResolutionScale", Math.Clamp(value, 1, 4));
     }
 
@@ -160,13 +164,13 @@ public class ViewConfig
 
     public int MsaaSamples
     {
-        get => GetInt("MsaaSamples", 2);
+        get => Phase3Distance ? 4 : GetInt("MsaaSamples", 2);
         set => SetInt("MsaaSamples", value);
     }
 
     public int AnisotropicFiltering
     {
-        get => GetInt("AnisotropicFiltering", 4);
+        get => Phase3Distance ? 16 : GetInt("AnisotropicFiltering", 4);
         set => SetInt("AnisotropicFiltering", value);
     }
 
@@ -230,7 +234,7 @@ public class ViewConfig
     {
         bool Matches(bool original) =>
             HighResolution3D == !original &&
-            InternalResolutionScale == (original ? 1 : 3) &&
+            InternalResolutionScale == (original ? 1 : Phase3Distance ? 4 : 3) &&
             Ps1Dithering == original &&
             TextureSmoothing == !original &&
             HighResolutionTextures == !original &&
@@ -243,8 +247,8 @@ public class ViewConfig
             AntiAliasing.Equals(
                 original ? "Off" : "FXAA",
                 StringComparison.OrdinalIgnoreCase) &&
-            MsaaSamples == (original ? 0 : 2) &&
-            AnisotropicFiltering == (original ? 1 : 4) &&
+            MsaaSamples == (original ? 0 : Phase3Distance ? 4 : 2) &&
+            AnisotropicFiltering == (original ? 1 : Phase3Distance ? 16 : 4) &&
             TextureMipmaps == !original &&
             Widescreen == !original &&
             HudAnchoring == !original &&

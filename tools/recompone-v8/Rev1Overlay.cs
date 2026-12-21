@@ -44,10 +44,70 @@ public static class Rev1Overlay
         if (wideGround) V8Compat.BeginWideObjectFrustum(c, m);
     }
 
+    static int leftRange, rightRange;
+    static bool extended;
+    static uint savedDqa, savedDqb;
+    static readonly bool traceDistance = Environment.GetEnvironmentVariable("RECOMPONE_TRACE_DISTANCE") == "1";
+
+    // FUN_800290d8 passes the previous edge then the outer edge in A1.
+    // Rebuild only the last two corners from the unrounded camera rays.
+    // Keep the native outward alignment to eight cells at LOD 2.
+    static bool ExtendGround(CpuContext c, IMemory m)
+    {
+        if (!ConfigManager.View.Phase3Distance || !ConfigManager.View.ExtendedDrawDistance ||
+            c.A1 != c.SP + 0x20 || m.ReadU32(GroundCursor) > GroundBase + BankBytes)
+            return false;
+
+        // Keep each corner on its own ray. A diagonal view can reach
+        // the GTE signed coordinate limit before the opposite corner.
+        int ExtendCorner(uint side)
+        {
+            uint ray = c.SP + 0x10 + side * 8;
+            int x = (short)m.ReadU16(ray), z = (short)m.ReadU16(ray + 4);
+            int originX = (int)c.S6, originZ = (int)c.S5;
+            int biasX = (side == 0 ? z < 0 : z > 0) ? 8 : 0;
+            int biasZ = (side == 0 ? x > 0 : x < 0) ? 8 : 0;
+            uint corner = c.A1 + 8 + side * 4;
+            for (int range = 96; range > 80; range--)
+            {
+                int endX = (originX + x * range / 80 + biasX) & ~7;
+                int endZ = (originZ + z * range / 80 + biasZ) & ~7;
+                if (endX < 8 || endZ < 8 || endX > 2040 || endZ > 2040 ||
+                    Math.Abs(endX - originX) > 120 || Math.Abs(endZ - originZ) > 120)
+                    continue;
+                m.WriteU16(corner, (ushort)endX);
+                m.WriteU16(corner + 2, (ushort)endZ);
+                return range;
+            }
+            return 80;
+        }
+
+        leftRange = ExtendCorner(0);
+        rightRange = ExtendCorner(1);
+        int far = (leftRange + rightRange + 1) / 2;
+        if (far == 80) return false;
+        // Native depth cue is affine in 1/z. Keep near at 40 cells and
+        // scale both coefficients by (far / (far - 40)) / (80 / 40).
+        savedDqa = Gte.ReadControl(27);
+        savedDqb = Gte.ReadControl(28);
+        Gte.WriteControl(27, unchecked((uint)((short)savedDqa * far / (2 * (far - 40)))));
+        Gte.WriteControl(28, (uint)((long)savedDqb * far / (2 * (far - 40))));
+        return true;
+    }
+
     public static void BeginTerrainLod(CpuContext c, IMemory m)
     {
         if (!wideGround) return;
         lastLod = c.A0 == 2;
+        extended = lastLod && ExtendGround(c, m);
+        if (lastLod && ConfigManager.View.Phase3Distance)
+        {
+            // G3 submission writes table + 0x100 + 4*(OTZ >> 1).
+            // Reserve the head at 0x3ffc for sky. Limit only the sorting
+            // index, leaving the projected vertices and depth intact.
+            Gte.GroundOtzClamps = 0;
+            Gte.GroundOtzLimit = ((0x3FF8 - 0x100) / 4) * 2 + 1;
+        }
         if (c.A0 != 0) return;
         uint bank = m.ReadU32(c.GP + 0x4u);
         bankOffset = bank * BankBytes;
@@ -67,6 +127,12 @@ public static class Rev1Overlay
     public static void EndTerrainLod(CpuContext c, IMemory m)
     {
         if (!wideGround) return;
+        if (lastLod) Gte.GroundOtzLimit = ushort.MaxValue;
+        if (extended)
+        {
+            Gte.WriteControl(27, savedDqa);
+            Gte.WriteControl(28, savedDqb);
+        }
         uint cursor = m.ReadU32(GroundCursor);
         uint used = cursor - GroundBase;
         if (used > 2 * BankBytes || used % 28 != 0)
@@ -80,6 +146,8 @@ public static class Rev1Overlay
         if (lastLod)
         {
             uint head = m.ReadU32(c.GP + 0x60Cu) + 0x3FFCu;
+            if (traceDistance)
+                Console.Error.WriteLine($"[GroundDistance] cells={(extended ? leftRange : 80)} packets={used / 28} right={(extended ? rightRange : 80)} clamps={Gte.GroundOtzClamps}");
             GroundPackets.Save(m, bankOffset / BankBytes, head, GroundBase, used);
             DetailRenderer.BeginTable(bankOffset / BankBytes);
             m.WriteU32(GroundCursor, cursor + bankOffset);

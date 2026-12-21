@@ -1601,6 +1601,10 @@ public static class Gte
         MatVec(mat, t0, t1, t2, vx, vy, vz, sf, lm);
     }
 
+    // Only the Rev 1 ground walker supplies a tighter OT bucket limit.
+    internal static uint GroundOtzLimit = ushort.MaxValue;
+    internal static int GroundOtzClamps;
+
     public static uint Read(int reg)
     {
         switch (reg)
@@ -1612,7 +1616,10 @@ public static class Gte
             case 4: return (uint)((ushort)V[6] | (V[7] << 16));
             case 5: return (uint)V[8];
             case 6: return (uint)(RGBC_R | (RGBC_G << 8) | (RGBC_B << 16) | (RGBC_CODE << 24));
-            case 7: return OTZ;
+            case 7:
+                if (OTZ <= GroundOtzLimit) return OTZ;
+                GroundOtzClamps++;
+                return GroundOtzLimit;
             case 8: return (uint)IR0;
             case 9: return (uint)IR1;
             case 10: return (uint)IR2;
