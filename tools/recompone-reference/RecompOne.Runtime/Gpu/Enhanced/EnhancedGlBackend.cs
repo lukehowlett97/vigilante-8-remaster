@@ -2751,6 +2751,130 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
     // the packet and never touch the GTE, which separates them cleanly from
     // the world still being drawn behind the pause: of ~3900 triangles in a
     // paused frame only ~38 carry neither view space nor a GTE Z.
+    // Rev 1 emits two GT3 banks and two G3 banks. The LOD transition
+    // occasionally leaves a half cell open. Match the actual GTE positions,
+    // never screen pixels (which can coincide on unrelated slopes).
+    static readonly bool StitchGround =
+        Environment.GetEnvironmentVariable("RECOMPONE_GROUND_STITCH") switch {
+            "0" => false,
+            "1" => true,
+            _ => DetailRenderer.Lighting
+        };
+    readonly GroundBoundary _ground = new();
+    long _groundFrame = -1;
+    bool _groundDone;
+    (float X,float Y,float Scale) _groundLens;
+    PrimFlags _groundFlags;
+    bool _reportedSeam;
+
+    internal sealed class GroundBoundary
+    {
+        readonly Dictionary<System.Numerics.Vector3,int> ids = new();
+        readonly List<HleVertex> points = new();
+        readonly Dictionary<(int,int),int> edges = new();
+        readonly List<bool> fromCoarse = new();
+        readonly List<int> heads = new();
+        readonly List<(int End,int Next)> links = new();
+        internal readonly List<(int A,int B,int C)> Holes = new();
+        internal int CoarseCount { get; private set; }
+        internal HleVertex this[int i] => points[i];
+
+        internal void Clear()
+        {
+            ids.Clear(); points.Clear(); edges.Clear(); heads.Clear(); fromCoarse.Clear();
+            links.Clear(); Holes.Clear(); CoarseCount=0;
+        }
+
+        int Point(in HleVertex v, bool coarse)
+        {
+            System.Numerics.Vector3 pos = new(v.ViewX,v.ViewY,v.ViewZ);
+            if (ids.TryGetValue(pos,out int id)) {
+                if (coarse) { points[id]=v; fromCoarse[id]=true; }
+                return id;
+            }
+            id=points.Count;
+            ids.Add(pos,id);
+            points.Add(v);
+            fromCoarse.Add(coarse);
+            heads.Add(-1);
+            return id;
+        }
+
+        void Edge(int a,int b,int opposite)
+        {
+            var key=a<b ? (a,b) : (b,a);
+            if (!edges.TryAdd(key,opposite)) edges[key]=-1;
+        }
+
+        internal void Add(in HleVertex a,in HleVertex b,in HleVertex c,bool coarse)
+        {
+            int i=Point(a,coarse), j=Point(b,coarse), k=Point(c,coarse);
+            if (i==j || j==k || k==i) return;
+            if (coarse) CoarseCount++;
+            Edge(i,j,k); Edge(j,k,i); Edge(k,i,j);
+        }
+
+        internal void FindHoles()
+        {
+            // Only traverse singly owned edges. Order the IDs to visit each
+            // three-edge loop once, excluding isolated existing triangles.
+            foreach (var ((a,b),other) in edges) {
+                if (other<0) continue;
+                links.Add((b,heads[a]));
+                heads[a]=links.Count-1;
+            }
+            for (int a=0; a<heads.Count; a++)
+                for (int i=heads[a]; i>=0; i=links[i].Next) {
+                    int b=links[i].End;
+                    for (int j=heads[b]; j>=0; j=links[j].Next) {
+                        int c=links[j].End;
+                        if (!edges.TryGetValue((a,c),out int other) || other<0 || other==b)
+                            continue;
+                        if (!fromCoarse[a] && !fromCoarse[b] && !fromCoarse[c]) continue;
+                        Holes.Add((a,b,c));
+                    }
+                }
+        }
+    }
+
+    void TrackGround(in HleVertex a,in HleVertex b,in HleVertex c,in PrimFlags f)
+    {
+        uint address=f.PacketAddress & 0x1fffff;
+        bool coarse=!f.Textured && address>=0x933d0 && address<0xa2fd0 && (address-0x933d0)%28==0;
+        bool fine=f.Textured && address>=0x7bb50 && address<0x8fb50 && (address-0x7bb50)%40==0;
+        if ((!coarse && !fine) || !f.Gouraud || f.SemiTrans || f.Vehicle ||
+            !a.HasViewSpace || !b.HasViewSpace || !c.HasViewSpace ||
+            !GpuHle.GameplayActive || !_viewEnhancedDepthBuffer) return;
+        if (a.ViewZ<=1 || b.ViewZ<=1 || c.ViewZ<=1) return;
+        var lens=(a.ProjectionCenterX,a.ProjectionCenterY,a.ProjectionScale);
+        if (lens!=(b.ProjectionCenterX,b.ProjectionCenterY,b.ProjectionScale) ||
+            lens!=(c.ProjectionCenterX,c.ProjectionCenterY,c.ProjectionScale)) return;
+        if (_groundFrame!=_frame || lens!=_groundLens) {
+            _groundLens=lens;
+            _ground.Clear();
+            _groundFrame=_frame;
+            _groundDone=false;
+        }
+        if (_groundDone) return;
+        if (coarse) _groundFlags=f;
+        // Submit after the distant LODs, before foreground geometry and HUD.
+        if (fine && MathF.Max(a.ViewZ,MathF.Max(b.ViewZ,c.ViewZ))<2200 && _ground.CoarseCount>0) {
+            _groundDone=true;
+            _ground.FindHoles();
+            var flags=_groundFlags;
+            // Request the existing opaque scene depth test for the added faces.
+            flags.N64RouteDepthCompare=true;
+            foreach (var (i,j,k) in _ground.Holes) {
+                HleVertex p=_ground[i], q=_ground[j], r=_ground[k];
+                DrawTriCore(p,q,r,flags,new TriangleUvBounds(p,q,r));
+            }
+            if (!_reportedSeam && _ground.Holes.Count>0) {
+                Console.Error.WriteLine($"[GroundStitch] frame={_frame} triangles={_ground.Holes.Count}");
+                _reportedSeam=true;
+            }
+        } else _ground.Add(a,b,c,coarse);
+    }
+
     public void DrawTri(in HleVertex a, in HleVertex b, in HleVertex c, in PrimFlags f)
     {
         if (TracePerformance)
@@ -2762,6 +2886,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         using var timing = TracePerformanceDetail
             ? new DrawTriTimingScope(this)
             : default;
+        if (StitchGround && !f.MeshReplacement) TrackGround(a,b,c,f);
         GpuHle.CoarseTerrainPacket coarseTerrain = default;
         bool hasCoarseTerrain =
             !f.Textured &&

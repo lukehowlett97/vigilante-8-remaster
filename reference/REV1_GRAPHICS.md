@@ -305,3 +305,24 @@ pause/quit and title. The transition checker passed at sample 840 and
 the script exited at poll 2020. This covers the introductory briefing.
 No ending movie, full campaign, split screen or extended session was tested.
 Ski Resort finished at poll 1390 with reduced glare and no refinery lights.
+
+### Phase 3 terrain repair
+
+The enhanced renderer tracks Rev 1 GT3 and G3 ground faces by exact view
+position within the same projection and frame. Before near terrain it looks
+for triangular openings bounded by three singly owned edges, excludes
+existing triangles and requires a coarse vertex. It submits depth-tested
+faces using the surrounding vertex colours. The guest terrain, collision
+and ordering tables are unchanged. Phase 3 enables this by default.
+Set RECOMPONE_GROUND_STITCH=0 before launching to disable the repair.
+
+The Windows fixture passed tests for an opening, intact geometry, different
+depths and textured-only boundaries. In 2340 by 1316 Ski Resort captures,
+three measured regions at presentation frames 1200 and 1300 went from
+177, 352 and 631 bright pixels to zero. Oil Fields frames 980 and 1120
+show the repaired hillside and ground below a tree. See the installed
+terrain-comparison/index.html. The Ski Resort replay reached poll 1940
+with 16 generic "not implemented" messages. Oil Fields reached poll 1960
+without them. No fatal or malformed gameplay packets appeared in either
+log. The repair does not extend the terrain horizon beneath distant props.
+Split screen, longer sessions and other maps remain unverified.

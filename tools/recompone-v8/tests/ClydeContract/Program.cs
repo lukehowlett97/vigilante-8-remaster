@@ -13,6 +13,35 @@ static void Check(bool ok,string text)
 
 Environment.SetEnvironmentVariable("RECOMPONE_CLYDE_2026","1");
 Environment.SetEnvironmentVariable("RECOMPONE_LIGHTS_2026","1");
+// Triangle ABC is bordered by three separate faces. Projected pixels
+// alone cannot distinguish a neighbouring slope with a different depth.
+{
+    var ground = new RecompOne.Runtime.Enhanced.EnhancedGlBackend.GroundBoundary();
+    HleVertex At(float x,float z) => new() { ViewX=x, ViewZ=z, HasViewSpace=true };
+    var a=At(0,4096); var b=At(256,4096); var c=At(0,4352);
+    void Border(bool coarse, HleVertex third) {
+        ground.Add(a,b,At(0,3840),coarse);
+        ground.Add(b,c,At(256,4352),false);
+        ground.Add(a,third,At(-256,4096),false);
+    }
+    Border(true,c);
+    ground.FindHoles();
+    Check(ground.Holes.Count==1,"one transition gap");
+    ground.Clear();
+    Border(true,c);
+    ground.Add(a,b,c,true);
+    ground.FindHoles();
+    Check(ground.Holes.Count==0,"intact terrain");
+    ground.Clear();
+    Border(true,At(0,4353));
+    ground.FindHoles();
+    Check(ground.Holes.Count==0,"unrelated edges");
+    ground.Clear();
+    Border(false,c);
+    ground.FindHoles();
+    Check(ground.Holes.Count==0,"textured-only boundary");
+    Console.WriteLine("Ground boundary checks passed.");
+}
 var sink=new Sink();
 GpuHle.GameplayActive=true;
 GpuHle.DebugGameplayTick=45;
