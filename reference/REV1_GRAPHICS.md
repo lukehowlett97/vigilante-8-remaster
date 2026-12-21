@@ -370,3 +370,64 @@ after frame 900 rose from 11.8 to 15.1 ms on Ski Resort and from 14.0 to
 with different output sizes. They do not predict live frame pacing.
 Both installed launchers passed the SLUS_005.10 source probe. The previous
 DLL and launcher are in backup-before-distance in the Phase 3 folder.
+
+## Phase 4 plan — stable terrain and longer scenery visibility
+
+Proposed scope for original USA Rev 1, starting from d76bdcb. The first
+visual goal is to keep the ski slope, flags and trees together through a
+turn, and the refinery structures grounded as the player approaches.
+Use Ski Resort and Oil Fields as the first pair. Keep the Phase 3 install,
+save files, game timing, physics, collision and damage intact.
+
+### 4A — Find the first broken frame
+
+- Preserve the failing skiD2 trace if available. Start around tick 3279
+  and match vehicle position, camera heading and pitch against the trace
+  where available. A matching poll number alone is insufficient.
+- Add a rolling diagnostic capture of the preceding and following frames.
+  Record table head, packet bank, first unexpected link, near and far
+  packet counts, sorting clamps, both range targets and frame time.
+  Compare the queued data when built and when drawn. Trigger on a bad
+  link, a missing ground region or a sudden change in triangle coverage.
+- Separate the distance switch from the quality settings in the test
+  harness. Compare 80 cells and adaptive 80–96 at identical quality.
+  If links stay intact, isolate culling, depth ordering, fog and seam
+  filling one at a time using the same camera views.
+- Accept a fix when a known failing view reproduces on the control and
+  passes on the candidate across three repeats. Require complete tables
+  and inspect consecutive images for flashing. If the failure cannot be
+  reproduced, keep it open and ship diagnostics separately if useful.
+
+### 4B — Bring distant scenery into view
+
+- Measure when trees, gates, pumpjacks, towers and pipes disappear versus
+  the surrounding ground. Distinguish a missing object from an early
+  low-detail mesh switch or a fog transition.
+- Prototype a longer detail range for already submitted props. For props
+  culled earlier, investigate a display-only path using verified positions
+  and destruction state. Fall back to native visibility where those are
+  unavailable. Preserve native ordering and avoid extra simulation calls.
+- Match the haze transition to terrain range. Check approach and retreat
+  clips for floating props, double images, hard cutoffs and visible seams.
+  Keep 96 cells as the initial terrain ceiling and leave near terrain alone.
+
+### 4C — Measure smoothness and package
+
+- Run hidden and muted in an isolated copy with disposable cards. Check
+  for an existing game first. Set RECOMPONE_WINDOW_VISIBLE=0,
+  RECOMPONE_MUTE=1 and SDL_AUDIODRIVER=dummy only for test processes.
+- At fixed output size on the RX 6600 XT, compare Phase 3 and the candidate
+  in three normal-speed runs per focus map. Report median, 95th and 99th
+  percentile frame times and stalls over 50 ms. Proposed budget for the
+  default profile is within 5% of Phase 3 at the 95th percentile with no
+  extra long stalls. Reduce optional effects first if over budget.
+- Run at least 4700 polls on Ski Resort and 2100 on Oil Fields. Validate
+  extended runs with check_ground_tables.py --distance and use the plain
+  checker for standard range. Require zero link repairs, malformed tables
+  or buffer overruns. Review matched clips alongside the trace results.
+- Smoke-test all ten arenas, split-screen at native terrain range, Quest
+  briefing to driving, pause, quit and menu return. Check simulation
+  divergence against repeat control runs. Document any untested paths.
+- Publish a separate Phase 4 launcher with a standard fallback only after
+  these checks. Include matched before/after footage and measured costs.
+  Keep experimental scenery optional if stability remains unresolved.
