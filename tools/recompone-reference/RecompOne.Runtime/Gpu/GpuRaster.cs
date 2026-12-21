@@ -156,7 +156,7 @@ public sealed partial class Gpu
             v[i].SourceAddress = sourceAddress;
             if (sourceAddress != UnknownFifoSource &&
                 Runtime.Mem != null &&
-                Runtime.Mem.TryGetPreciseGteVertex(
+                Sdk.GroundPackets.TryVertex(Runtime.Mem,
                     sourceAddress, vw,
                     out var precise))
             {

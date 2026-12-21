@@ -12,26 +12,61 @@ internal static class DetailRenderer
     internal static readonly bool VehicleEnabled =
         Environment.GetEnvironmentVariable("RECOMPONE_CLYDE_2026") == "1";
     internal static readonly bool Enabled = EnvironmentEnabled || VehicleEnabled;
-    internal static bool OilActive { get; private set; }
-    internal static Vector4 WorldX, WorldZ;
-    internal static bool NeedsCamera;
     internal static readonly bool Lighting =
         Environment.GetEnvironmentVariable("RECOMPONE_LIGHTS_2026") == "1";
-    internal static readonly Vector4[] Lamps = new Vector4[4];
-    internal static int LampCount;
-    internal static Matrix4x4 ViewToCar;
-    static float nearestCar;
     static bool loggedLights;
     static readonly HashSet<int> loggedProps = [];
-    internal static readonly Vector4[] Contacts = new Vector4[16];
-    internal static int ContactCount { get; private set; }
+    static readonly Dictionary<int,DetailMesh> Models = [];
     internal static int ContactRevision { get; private set; }
 
-    static readonly Dictionary<int,DetailMesh> Models = [];
-    static readonly Dictionary<uint,Draw> Packets = [];
-    static readonly HashSet<uint> Owners = [];
-    static int tick=-1;
-    static Draw? pending;
+    // Mesh poses and lighting belong to the ordering table that recorded them.
+    // Keep the normal single-frame path for renderers without queued terrain.
+    sealed class Frame
+    {
+        internal readonly Dictionary<uint,Draw> Packets = [];
+        internal readonly HashSet<uint> Owners = [];
+        internal readonly Vector4[] Lamps = new Vector4[4], Contacts = new Vector4[16];
+        internal Vector4 WorldX, WorldZ;
+        internal Matrix4x4 ViewToCar;
+        internal int LampCount, ContactCount, Tick = -1;
+        internal bool OilActive, NeedsCamera;
+        internal float NearestCar;
+        internal Draw? Pending;
+    }
+
+    static readonly Frame[] frames = [new(),new()];
+    static Frame building = frames[0], current = frames[0];
+    static bool queued;
+
+    internal static void BeginTable(uint bank)
+    {
+        if (!Enabled) return;
+        building = current = frames[bank];
+        Clear();
+    }
+
+    internal static void SelectTable(int bank)
+    {
+        if (!Enabled) return;
+        queued = bank >= 0;
+        current = queued ? frames[bank] : building;
+        ContactRevision++;
+    }
+
+    internal static bool OilActive { get => current.OilActive; private set => current.OilActive=value; }
+    internal static Vector4 WorldX { get => current.WorldX; set => current.WorldX=value; }
+    internal static Vector4 WorldZ { get => current.WorldZ; set => current.WorldZ=value; }
+    internal static bool NeedsCamera { get => current.NeedsCamera; set => current.NeedsCamera=value; }
+    internal static Vector4[] Lamps => current.Lamps;
+    internal static Vector4[] Contacts => current.Contacts;
+    internal static int LampCount { get => current.LampCount; private set => current.LampCount=value; }
+    internal static int ContactCount { get => current.ContactCount; private set => current.ContactCount=value; }
+    internal static Matrix4x4 ViewToCar { get => current.ViewToCar; private set => current.ViewToCar=value; }
+    static float nearestCar { get => current.NearestCar; set => current.NearestCar=value; }
+    static Dictionary<uint,Draw> Packets => current.Packets;
+    static HashSet<uint> Owners => current.Owners;
+    static int tick { get => current.Tick; set => current.Tick=value; }
+    static Draw? pending { get => current.Pending; set => current.Pending=value; }
     static int logged;
 
     internal static int Identify(ulong hash) => hash switch {
@@ -245,10 +280,10 @@ internal static class DetailRenderer
 
     internal static bool Submit(IGpuBackend backend,PrimFlags flags,in HleVertex anchor)
     {
-        // Rev 1 advances the gameplay heartbeat before submitting the last
-        // completed ordering table. Begin clears it on the next mesh build.
+        // A queued Rev 1 table is consumed two heartbeats after its build.
+        // The anchor and ownership checks still apply to every part.
         int age=GpuHle.DebugGameplayTick-tick;
-        if(!GpuHle.GameplayActive || age is <0 or >1 ||
+        if(!GpuHle.GameplayActive || age < 0 || age > (queued ? 2 : 1) ||
             !Packets.TryGetValue(flags.PacketAddress&0x1fffff,out var d) ||
             d.Invalid) return false;
         bool scenery=d.Group>=200;

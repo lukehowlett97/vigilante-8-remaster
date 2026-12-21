@@ -39,13 +39,25 @@ public static class LibGpu
                 ? MemoryMap.DevkitRamSize
                 : MemoryMap.RetailRamSize) - 4u;
         uint addr = c.A0 & ramAddressMask;
+        GroundPackets.Select(addr);
+        try { DrawTable(gpu, m, addr, ramAddressMask); }
+        finally { GroundPackets.Finish(); }
+    }
+
+    static readonly bool TraceTerrainTables =
+        Environment.GetEnvironmentVariable("RECOMPONE_TRACE_TERRAIN_TABLES") == "1";
+
+    static void DrawTable(Gpu gpu, IMemory m, uint addr, uint ramAddressMask)
+    {
         int bucketCount = CountOrderingTableBuckets(
             m, addr, ramAddressMask);
+        if (TraceTerrainTables && GpuHle.GameplayActive && bucketCount > 256)
+            Console.Error.WriteLine($"[TerrainTable] tick={GpuHle.DebugGameplayTick} head={addr:X} buckets={bucketCount}");
         int bucketDepth = bucketCount;
         gpu.BeginOrderingTable();
         for (int guard = 0; guard < 0x100000; guard++)
         {
-            uint header = m.ReadU32(addr);
+            uint header = GroundPackets.Header(m, addr);
             uint count = header >> 24;
             if (count == 0)
                 gpu.AdvanceOrderingTableBucket(addr, bucketDepth--);
@@ -60,16 +72,16 @@ public static class LibGpu
                         for (uint i = 0; i < count; i++)
                         {
                             uint source = addr + 4u + i * 4u;
-                            gpu.WriteGp0(m.ReadU32(source), source);
+                            gpu.WriteGp0(GroundPackets.Read(m, source), source);
                         }
                 }
                 else if (_rejectedGameplayOtPackets++ < 32)
                 {
-                    uint command = m.ReadU32(addr + 4u);
+                    uint command = GroundPackets.Read(m, addr + 4u);
                     string words = string.Join(
                         ',',
                         Enumerable.Range(0, (int)Math.Min(count, 16u))
-                            .Select(i => $"{m.ReadU32(addr + 4u + (uint)i * 4u):X8}"));
+                            .Select(i => $"{GroundPackets.Read(m, addr + 4u + (uint)i * 4u):X8}"));
                     Console.Error.WriteLine(
                         $"[V82GpuPacket] rejected malformed gameplay OT packet " +
                         $"address=0x{addr:X6} words={count} " +
@@ -92,7 +104,7 @@ public static class LibGpu
         uint offset = 0;
         while (offset < wordCount)
         {
-            uint command = m.ReadU32(address + 4u + offset * 4u);
+            uint command = GroundPackets.Read(m, address + 4u + offset * 4u);
             uint opcode = command >> 24;
             if (opcode is >= 0xA0 and <= 0xDF)
             {
@@ -111,7 +123,7 @@ public static class LibGpu
                 bool terminated = false;
                 for (uint i = offset + 1; i < wordCount; i++)
                 {
-                    uint word = m.ReadU32(address + 4u + i * 4u);
+                    uint word = GroundPackets.Read(m, address + 4u + i * 4u);
                     if ((word & 0xF000F000u) != 0x50005000u) continue;
                     offset = i + 1;
                     terminated = true;
@@ -138,11 +150,12 @@ public static class LibGpu
     static int CountOrderingTableBuckets(
         IMemory m, uint start, uint ramAddressMask)
     {
+        GroundPackets.BeginWalk();
         int buckets = 0;
         uint addr = start;
         for (int guard = 0; guard < 0x100000; guard++)
         {
-            uint header = m.ReadU32(addr);
+            uint header = GroundPackets.CheckLink(addr, GroundPackets.Read(m, addr));
             if ((header >> 24) == 0)
                 buckets++;
             uint next = header & 0xFFFFFFu;

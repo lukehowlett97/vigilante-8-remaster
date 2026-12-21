@@ -42,6 +42,39 @@ Environment.SetEnvironmentVariable("RECOMPONE_LIGHTS_2026","1");
     Check(ground.Holes.Count==0,"textured-only boundary");
     Console.WriteLine("Ground boundary checks passed.");
 }
+// Two display lists write the same physical terrain address. Even an
+// identical packed XY can have a different high-precision projection.
+{
+    var memory=new PSMemory();
+    const uint face=0x933d0, packed=0x007800a0;
+    for(uint bank=0;bank<2;bank++) {
+        memory.WriteU32(face,0x06000000u+bank);
+        memory.WritePreciseGteVertex(face+8,new PreciseGteVertexData(
+            packed,500,500,bank,0,500,160,120,160,120,256));
+        GroundPackets.Save(memory,bank,0x8006b64cu+bank*0x4400,0x80000000u+face,28);
+    }
+    GroundPackets.Select(0x6b64c);
+    Check(GroundPackets.Read(memory,face)==0x06000000,"queued ground link");
+    Check(GroundPackets.TryVertex(memory,face+8,packed,out var v) && v.ViewX==0,"queued projection");
+    Check(!GroundPackets.TryVertex(memory,face+8,packed+1,out _),"mismatched projection");
+    Check(memory.ReadU32(face)==0x06000001,"guest RAM unchanged");
+    GroundPackets.BeginWalk();
+    Check(GroundPackets.CheckLink(0x6b64c,face)==face,"packet accepted");
+    Check(GroundPackets.CheckLink(face,0x06000000|face)==0x0606b648,"break terrain cycle");
+    Check(GroundPackets.Header(memory,face)==0x0606b648,"same repaired link at draw");
+    Check(GroundPackets.CheckLink(0x6b648,0x6b644)==0x6b644,"next bucket");
+    GroundPackets.BeginWalk();
+    Check(GroundPackets.CheckLink(0x6b64c,0xa3150)==0xa3150,"Quest marker");
+    Check(GroundPackets.CheckLink(0xa3150,0x6b648)==0x6b648,"marker returns to table");
+    Check(GroundPackets.CheckLink(0x6b648,0x6b648)==0x6b644,"self-linked bucket");
+    GroundPackets.Finish();
+    Check(!GroundPackets.Pending(0) && GroundPackets.Pending(1),"independent retirement");
+    GroundPackets.Select(0x6fa4c);
+    Check(GroundPackets.TryVertex(memory,face+8,packed,out v) && v.ViewX==1,"second projection");
+    GroundPackets.Reset();
+    Check(!GroundPackets.Pending(1),"terrain scene reset");
+    Console.WriteLine("Queued terrain checks passed.");
+}
 var sink=new Sink();
 GpuHle.GameplayActive=true;
 GpuHle.DebugGameplayTick=45;

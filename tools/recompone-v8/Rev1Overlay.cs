@@ -28,8 +28,8 @@ public static class Rev1Overlay
     }
 
     // FUN_800251fc initializes two adjacent banks of 1152 G3 packets.
-    // DrawOTag consumes the previous single-view chain synchronously. For
-    // wide ground use both banks, keeping the original OT and packet order.
+    // Use both banks for wide ground, then save the result by ordering
+    // table before the next frame can overwrite its packet links.
     const uint GroundBase = 0x80092220u;
     const uint GroundCursor = 0x1F800014u;
     const uint BankBytes = 1152 * 28;
@@ -53,6 +53,14 @@ public static class Rev1Overlay
         bankOffset = bank * BankBytes;
         if (bank > 1 || m.ReadU32(GroundCursor) != GroundBase + bankOffset)
             throw new InvalidDataException("Unexpected Rev 1 terrain packet layout");
+        // On entry to widescreen a native list from the loading screen
+        // may still own the other bank. FUN_800119c0 spaces OTs by 0x4400.
+        if (!GroundPackets.Pending(1 - bank))
+        {
+            uint head = m.ReadU32(c.GP + 0x60Cu) + 0x3FFCu;
+            uint previous = bank == 1 ? head - 0x4400u : head + 0x4400u;
+            GroundPackets.Save(m, 1 - bank, previous, GroundBase + (1 - bank) * BankBytes, BankBytes);
+        }
         m.WriteU32(GroundCursor, GroundBase);
     }
 
@@ -69,7 +77,13 @@ public static class Rev1Overlay
             Console.Error.WriteLine($"[Rev1Terrain] using both banks, {used / 28}/2304 G3 packets");
         }
         // FUN_800290d8 subtracts the original bank base for its statistics.
-        if (lastLod) m.WriteU32(GroundCursor, cursor + bankOffset);
+        if (lastLod)
+        {
+            uint head = m.ReadU32(c.GP + 0x60Cu) + 0x3FFCu;
+            GroundPackets.Save(m, bankOffset / BankBytes, head, GroundBase, used);
+            DetailRenderer.BeginTable(bankOffset / BankBytes);
+            m.WriteU32(GroundCursor, cursor + bankOffset);
+        }
     }
 
     public static void EndGround(CpuContext c, IMemory m)

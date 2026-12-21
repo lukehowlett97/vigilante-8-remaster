@@ -870,6 +870,7 @@ public static class GpuHle
     {
         NativeModalPanels.Clear();
         DetailRenderer.Clear();
+        Sdk.GroundPackets.Reset();
         VehiclePacketRanges.Clear();
         WorldObjectPacketRanges.Clear();
         SkyPacketRanges.Clear();

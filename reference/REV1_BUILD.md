@@ -186,8 +186,9 @@ The Ski Resort crash reproduced after tick 2280. A memory watch showed
 8002623c writing a G3 tag (060A2A20) to physical A2FD0, the first word
 after the second G3 bank. The later bad address came from a corrupted
 marker count. In single-view Enhanced widescreen, start the three ground
-LODs at the first bank initialized by 800251fc. DrawOTag consumes the
-previous chain synchronously. Restore the offset for the original usage
+LODs at the first bank initialized by 800251fc. The two display lists remain live across
+ground builds. Save each list's G3 links, payloads and precise GTE vertices
+before the other bank reuses them. Restore the offset for the original usage
 calculation. Split screen retains the native ground width. The cursor
 check runs after each LOD and cannot prevent an arbitrary oversized write
 within that LOD. Recheck capacity if widening beyond the tested 16:9.
@@ -207,3 +208,51 @@ and RECOMPONE_SCRIPT_EXIT_AFTER_POLLS=4700. Routes can vary. Run
 Three Arcade runs reached sample 3960 and exited normally. Two logged
 first crossings at 1165 and 1203 packets against a previous limit of
 1152. Enhanced Quest passed with both drivers and Original with Blue.
+
+### Intermittent terrain loss in Rev 1 widescreen
+
+On Ski Resort the native ground builder produced a complete 4096-bucket
+list, still intact after scenery and sky. The next wide ground pass reused
+the G3 addresses before the list was read. At tick 159, a link from 6E444
+through 93FA0 crossed to 68A4C in the other table. Only 2691 buckets and
+87 G3 faces reached the renderer. The same failure occurred without the
+triangle seam repair. The corrected trace at tick 159 contained 4096
+buckets and 626 G3 faces.
+
+GroundPackets associates the two sets of ground words and GTE projections
+with their respective OT heads. The initial queued native bank also needs
+protection. DetailRenderer retains matching vehicle and prop poses, contacts,
+lights and camera axes until submission. Ordinary guest reads and writes
+still see the original memory. The OT walk validates the reverse bucket
+chain for these queued lists and records a temporary redirect on repeated
+or invalid links. The count and draw passes use the same redirect.
+
+Use RECOMPONE_TRACE_TERRAIN_TABLES=1 in the single-player Arcade fixtures.
+Run python tools/recompone-v8/check_ground_tables.py --minimum 4000 ski.log
+for the 4700-poll Ski Resort test. Inspect TerrainRecovery messages separately.
+The checker verifies ordering and counts. A recovered list can have 4096
+buckets and still lack a packet. Frame timing during unthrottled runs
+with captures does not establish normal play performance.
+
+The Arcade checker rejects recovered chains too. Quest adds zero-word
+markers outside the table and can report more than 4096 empty tags. The
+expected link advances only at a real bucket. Use check_rev1_transitions
+for the briefing, driving and pause/quit path instead of applying the
+Arcade count to Quest. ClydeContract exercises independent bank retirement,
+same-XY projection changes, repeated links, markers and scene reset.
+
+The installed frame-check/index.html compares eight consecutive Windows
+frames per scene from Ski Resort, starting at 945 and 1295. The older
+runtime had the triangle gap fix enabled. The revised runtime keeps the
+hillside and cabins visible. The two runs use the same scripted inputs,
+but the simulation can diverge, especially after collisions.
+
+The installed DLL passed 4041 consecutive Ski Resort and 2063 Oil Fields
+Arcade tables with no recoveries or malformed packets. Ski Resort used
+1170 G3 packets at its first crossing. The Slick Clyde Quest script passed
+the delayed Cross and pause/quit checks. The cycle safeguard passed a
+synthetic self-link test. A late loop observed in an intermediate build
+did not recur on the final drives, so its initiating write is unresolved.
+One post-startup Ski Resort frame took 122 ms. Longer runs and split
+screen remain unverified. For unattended tests use RECOMPONE_MUTE=1,
+SDL_AUDIODRIVER=dummy and RECOMPONE_WINDOW_VISIBLE=0 in the test process.
