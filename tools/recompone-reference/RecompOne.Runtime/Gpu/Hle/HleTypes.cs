@@ -41,7 +41,7 @@ public enum HleMaterialKind : byte
 public struct PrimFlags
 {
     public bool Textured, SemiTrans, RawTexture, Gouraud, Vehicle;
-    public bool VehicleReplacement;
+    public bool MeshReplacement;
     public bool WorldObject, TerrainRoute, N64RouteColor;
     public bool N64RouteDepthCompare;
     public bool NativeRoad;

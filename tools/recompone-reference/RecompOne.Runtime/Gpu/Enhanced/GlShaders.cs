@@ -102,6 +102,7 @@ internal static class GlShaders
         flat out ivec4 vUvBounds;
         noperspective out vec3 vBary;
         out float vDepth;
+        out vec3 vOilView;
 
         uniform vec2 uVertexOffset;
         uniform vec2 uPosBias;
@@ -180,6 +181,7 @@ internal static class GlShaders
             vUvBounds = ivec4(round(inUvBounds));
             vBary = inBary;
             vDepth = inDepth;
+            vOilView = inViewPosition;
 
             // A negative W carries an independent planar-quad UV weight;
             // geometry still uses the exact camera Z for projection/clipping.
@@ -219,6 +221,10 @@ internal static class GlShaders
         flat in ivec4 vUvBounds;
         noperspective in vec3 vBary;
         in float vDepth;
+        in vec3 vOilView;
+        uniform int uOilContacts;
+        uniform vec4 uOilX, uOilZ;
+        uniform vec4 uOilContact[16];
 
         // Texpage flag bits, packed by the vertex shader (see vFlags there).
         #define vDither          ((vFlags >> 10) & 1)
@@ -701,6 +707,53 @@ internal static class GlShaders
                 return uBlend;
             return vec4(0.25, 0.25, 0.25, 1.0);
         }
+        float gravelHash(vec2 p) {
+            vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
+            q += dot(q,q.yzx + 33.33);
+            return fract((q.x + q.y) * q.z);
+        }
+        float gravel(vec2 p) {
+            vec2 a=floor(p), t=fract(p);
+            t=t*t*(3.-2.*t);
+            return mix(mix(gravelHash(a),gravelHash(a+vec2(1,0)),t.x),
+                       mix(gravelHash(a+vec2(0,1)),gravelHash(a+vec2(1,1)),t.x),t.y);
+        }
+
+        // The height field follows the original terrain UVs. Fade high
+        // frequencies with pixel footprint to keep the road stable in motion.
+        vec3 oilGround(vec3 base,vec2 uv,bool coarse) {
+            float distanceToEye=max(vOilView.z,1.);
+            float shade=1.;
+            if(uEnhancedShadows!=0) {
+                for(int i=0;i<uOilContacts;i++) {
+                    vec4 contact=uOilContact[i];
+                    vec3 q=(vOilView-contact.xyz)/contact.w;
+                    float d=dot(q*vec3(1.,1.45,.72),q*vec3(1.,1.45,.72));
+                    shade=min(shade,.35+.65*smoothstep(.04,1.9,d));
+                }
+            }
+            vec3 rust=vec3(1.51,1.23,1.01)*base + vec3(.075,.025,.007);
+            if(coarse) {
+                vec4 view=vec4(vOilView,1.);
+                vec2 p=vec2(dot(uOilX,view),dot(uOilZ,view));
+                float rock=gravel(p*.029)-.5;
+                float fine=gravel(p*.119)-.5;
+                rust*=vec3(1.16,1.36,1.25)*(1.+rock*.53+fine*.36);
+            } else {
+                vec2 p=uv*2.65;
+                float footprint=max(length(dFdx(p)),length(dFdy(p)));
+                float amount=1.-smoothstep(.45,2.4,footprint);
+                float pebble=gravel(p);
+                float slope=pebble-gravel(p+vec2(.52,-.36));
+                float ridge=gravel(uv*vec2(.48,.74))-.5;
+                float grit=(gravelHash(floor(uv*5.))-.5)*(1.-smoothstep(.12,.54,footprint));
+                rust*=1.+amount*(slope*.95+grit*.36)+ridge*.46;
+                rust+=vec3(.16,.105,.056)*amount*max(slope,0.);
+            }
+            float haze=smoothstep(1100.,6100.,distanceToEye);
+            return mix(rust*shade,vec3(.76,.38,.20),.36*haze);
+        }
+
         void main() {
             if (uCheckMask != 0 && texelFetch(uDest, ivec2(gl_FragCoord.xy), 0).a >= 0.5) discard;
             if (uDiagnosticMaterialOwnership != 0) {
@@ -769,6 +822,8 @@ internal static class GlShaders
                 }
                 vec3 corrected = distanceFog(
                     stockPaintCorrection(vertexColor.rgb));
+                if ((vFlags & (1 << 27)) != 0)
+                    corrected = oilGround(corrected,vec2(0.),true);
                 float materialAlpha = vMaterial == MaterialWaterBase
                     ? 0.6901960784
                     : uSetMask;
@@ -1051,6 +1106,12 @@ internal static class GlShaders
                     ? !opaqueEffectTexel
                     : nearestTexel.a >= 0.5);
             vec3 corrected = distanceFog(stockPaintCorrection8(c8), addsLight);
+            if ((vFlags & (1 << 28)) != 0)
+                // Blend the upper strip into the arena's native clear colour.
+                corrected=mix(vec3(49.,41.,58.)/255.,corrected,
+                    smoothstep(1.,18.,sampleUV.y-float(vUvBounds.y)));
+            if ((vFlags & (1 << 26)) != 0 && vTerrainMipRect.z > 0.0)
+                corrected = oilGround(corrected, sampleUV, false);
             float materialAlpha = vMaterial == MaterialWaterSurface
                 ? 0.5019607843
                 : max(texel.a, uSetMask);

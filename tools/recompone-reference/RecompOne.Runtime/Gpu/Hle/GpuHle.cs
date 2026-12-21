@@ -616,7 +616,7 @@ public static class GpuHle
 
     public static void ClearVehiclePacketRanges()
     {
-        ClydeRenderer.Clear();
+        DetailRenderer.Clear();
         VehiclePacketRanges.Clear();
         VehiclePackets.Clear();
         VehicleReflectionPackets.Clear();
@@ -869,7 +869,7 @@ public static class GpuHle
     public static void ResetSceneTracking()
     {
         NativeModalPanels.Clear();
-        ClydeRenderer.Clear();
+        DetailRenderer.Clear();
         VehiclePacketRanges.Clear();
         WorldObjectPacketRanges.Clear();
         SkyPacketRanges.Clear();

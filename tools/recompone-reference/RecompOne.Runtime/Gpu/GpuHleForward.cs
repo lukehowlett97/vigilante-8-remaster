@@ -573,8 +573,8 @@ public sealed partial class Gpu
             flags.Material is not HleMaterialKind.WaterBase and not HleMaterialKind.WaterSurface)
             flags.Material = HleMaterialKind.Ui;
         var first = HV(a, flags);
-        if (ClydeRenderer.Enabled && flags.Vehicle && be is Enhanced.EnhancedGlBackend &&
-            ClydeRenderer.Submit(be, flags, first)) return;
+        if (DetailRenderer.Enabled && (flags.Vehicle || DetailRenderer.OilActive) && be is Enhanced.EnhancedGlBackend &&
+            DetailRenderer.Submit(be, flags, first)) return;
         be.DrawTri(first, HV(b, flags), HV(c, flags), flags);
     }
 

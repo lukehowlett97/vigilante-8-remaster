@@ -1074,16 +1074,19 @@ public static class V8Compat
             }
             objectAddress = m.ReadU32(objectAddress + 0x3Cu);
         }
-        if (Hle.ClydeRenderer.Enabled)
+        if (Hle.DetailRenderer.Enabled)
         {
             int group = -1;
             System.Numerics.Vector3[] source = [];
-            if (vehicleMesh && Hle.GpuHle.GameplayActive && IsRetailRamRange(c.A0, 12))
+            if (Hle.GpuHle.GameplayActive && IsRetailRamRange(c.A0, 12))
             {
                 uint count = m.ReadU32(c.A0 + 4);
                 uint start = m.ReadU32(c.A0 + 8);
-                if (count is 20 or 24 or 28 or 32 or 40 or 49 or 61)
-                    group = Hle.ClydeRenderer.Identify(MeshVertexHash(m, start, count));
+                if (vehicleMesh && Hle.DetailRenderer.VehicleEnabled && count is 20 or 24 or 28 or 32 or 40 or 49 or 61)
+                    group = Hle.DetailRenderer.Identify(MeshVertexHash(m, start, count));
+                else if (!vehicleMesh && Hle.DetailRenderer.OilActive &&
+                    count is 4 or 21 or 22 or 24 or 28 or 31 or 34 or 38 or 51 or 57)
+                    group = Hle.DetailMesh.OilGroup(MeshVertexHash(m, start, count));
                 if (group >= 0)
                 {
                     source = new System.Numerics.Vector3[count];
@@ -1093,7 +1096,20 @@ public static class V8Compat
                             unchecked((short)m.ReadU16(start + 4)));
                 }
             }
-            Hle.ClydeRenderer.Begin(group, objectAddress, source);
+            Hle.DetailRenderer.Begin(group, objectAddress, source);
+            if (Hle.DetailRenderer.NeedsCamera)
+            {
+                // Rev 1 terrain camera. Q12 basis, Q16 translation in GTE units.
+                const uint camera = 0x80070890u;
+                System.Numerics.Vector4 Axis(uint row, uint position) => new(
+                    ReadSignedMatrixElement(m, camera + row) / 4096f,
+                    ReadSignedMatrixElement(m, camera + row + 2) / 4096f,
+                    ReadSignedMatrixElement(m, camera + row + 4) / 4096f,
+                    unchecked((int)m.ReadU32(camera + position)) / 256f);
+                Hle.DetailRenderer.WorldX = Axis(0, 20);
+                Hle.DetailRenderer.WorldZ = Axis(12, 28);
+                Hle.DetailRenderer.NeedsCamera = false;
+            }
         }
         _activeMeshIsVehicle = vehicleMesh;
         _activeMeshAddress = c.A0;
@@ -1220,8 +1236,8 @@ public static class V8Compat
                 0x1Cu)
             : 0u;
         uint packetEnd = packetStart + _activeMeshPacketBytes;
-        if (Hle.ClydeRenderer.Enabled)
-            Hle.ClydeRenderer.End(packetStart, packetEnd);
+        if (Hle.DetailRenderer.Enabled)
+            Hle.DetailRenderer.End(packetStart, packetEnd);
         if (_tracePacketOwners && packetStart != 0u && packetEnd > packetStart)
         {
             // Meshes allocate a contiguous primitive arena for the active

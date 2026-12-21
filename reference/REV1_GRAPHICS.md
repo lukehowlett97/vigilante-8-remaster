@@ -248,3 +248,33 @@ bank limit. The captured Ski Resort frame shows the roof weapon. Live
 damage transitions, split screen and sustained frame rate remain unverified.
 See gameplay/index.html in the Phase 1 folder for the Windows captures.
 The earlier runtime and turntable are in backup-before-live21.
+
+### Phase 2 Oil Fields
+
+Run play_phase2.cmd and choose Oil Fields in Arcade. The launcher sets
+RECOMPONE_OIL_2026=1 and chains through play_clyde.cmd. Launch play_clyde.cmd
+directly for the vehicle-only version. The separate Phase 2 folder has its
+own copies of both cards and settings. Later saves are independent.
+
+DetailRenderer shares the Phase 1 packet, pose and depth handling. OilField.cs
+maps twelve original vertex signatures to eight local models. Groups 31
+and 32 follow separate pumpjack pivots. Group 41 replaces the derrick, 49
+the pipeline, 14 and 160 the towers, and 15 and 23 the desert vegetation
+and rocks. The game still owns visibility, collision and damage. The models
+use procedural geometry and material colours. The ground combines the
+existing DDS atlas with simulated relief, distance haze and up to sixteen
+soft contact shadows. The distant ground uses the Rev 1 camera at 0x80070890
+and G3 bank at 0x933d0. Verify those addresses before using another revision.
+The widescreen sky fades to the stock background above the panorama.
+A steep rollover can still show a large plain area.
+
+The Windows Release build passed the original 20-group disc fixture
+and eight scenery geometry checks. The three Mesa tests in test_panorama_gl.py
+include terrain isolation and contact shading. In separate Windows runs
+with seed 1998, Oil Fields recorded all eight groups and finished at polls
+1960 and 2350. The first logged 28 generic "not implemented" messages
+during gameplay. The longer repeat completed without those messages.
+Ski Resort finished at 1530 with no Oil2026 draws. These short unthrottled
+runs do not establish long-session stability or split-screen behaviour.
+The installed comparison/index.html uses lossless 2340 by 1316 captures
+at presentation frames 1010 and 1120 with Phase 2 disabled and enabled.

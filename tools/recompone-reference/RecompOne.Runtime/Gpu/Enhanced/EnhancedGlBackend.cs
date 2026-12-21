@@ -807,7 +807,19 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
                         stripLeft, stripRight, left, right);
                     // Only a function-owned panorama spanning a whole PS1
                     // texture page can repeat beyond its authored U bounds.
-                    if (extended && a.UvMinX == 0 && a.UvMaxX == 255)
+                    bool oilSky = DetailRenderer.OilActive && GpuHle.GameplayActive;
+                    if (oilSky && a.UvMinX == 0 && a.UvMaxX == 255)
+                    {
+                        // Keep the guest scroll phase at screen centre and preserve
+                        // the 256-texel difference across adjacent panorama strips.
+                        static void Expand(ref GlVertex v)
+                        {
+                            v.U -= (ReconstructedX(v) - 160f) * .26f;
+                            v.Texpage |= 1 << 28;
+                        }
+                        Expand(ref a); Expand(ref b); Expand(ref c);
+                    }
+                    if ((extended || oilSky) && a.UvMinX == 0 && a.UvMaxX == 255)
                     {
                         const int repeatPanorama = 1 << 25;
                         a.Texpage |= repeatPanorama;
@@ -1239,6 +1251,8 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
     readonly List<BufferedDeferredBatch> _deferredSky = [];
     int _uTexWindow, _uBlend, _uBlendOpaque, _uSetMask, _uCheckMask, _uPosBias, _uFbInv;
     int _uTextureSmoothing, _uTextureMipmaps, _uAnisotropy;
+    int _uOilX, _uOilZ, _uOilContacts, _oilRevision = -1;
+    readonly int[] _oilContactLocations = new int[DetailRenderer.Contacts.Length];
     int _uEnhancedShadows, _uEnhancedParticles, _uEnhancedFog;
     int _uFogColor, _uFogColorValid, _uDreamcastFogActive;
     // The arena's own horizon colour, harvested from the full-display backdrop
@@ -1510,6 +1524,12 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         _uTextureSmoothing = _gl.GetUniformLocation(_progPrim, "uTextureSmoothing");
         _uTextureMipmaps = _gl.GetUniformLocation(_progPrim, "uTextureMipmaps");
         _uAnisotropy = _gl.GetUniformLocation(_progPrim, "uAnisotropy");
+        _uOilX = _gl.GetUniformLocation(_progPrim, "uOilX");
+        _uOilZ = _gl.GetUniformLocation(_progPrim, "uOilZ");
+        _uOilContacts = _gl.GetUniformLocation(_progPrim, "uOilContacts");
+        for (int i = 0; i < _oilContactLocations.Length; i++)
+            _oilContactLocations[i] = _gl.GetUniformLocation(_progPrim, $"uOilContact[{i}]");
+        _oilRevision = -1;
         _uEnhancedShadows = _gl.GetUniformLocation(_progPrim, "uEnhancedShadows");
         _uEnhancedParticles = _gl.GetUniformLocation(_progPrim, "uEnhancedParticles");
         _uEnhancedFog = _gl.GetUniformLocation(_progPrim, "uEnhancedFog");
@@ -2076,6 +2096,14 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         if (uiTexture) tpage |= 0x1000;
         if (exactSemitransEffect && f.Textured && f.SemiTrans)
             tpage |= 0x800000;
+        if (DetailRenderer.OilActive && GpuHle.GameplayActive && !f.Vehicle &&
+            !f.MeshReplacement && !uiTexture && v.HasViewSpace) {
+            // Rev 1 relocated G3 terrain banks from FUN_800251fc.
+            uint address = f.PacketAddress & 0x1fffff;
+            if (f.Textured) tpage |= 1 << 26;
+            else if (address >= 0x933d0 && address < 0x933d0 + 2304*28 &&
+                     !f.SemiTrans && f.Gouraud) tpage |= 1 << 27;
+        }
         if (f.Vehicle) tpage |= 0x80000;
         if (f.N64RouteColor) tpage |= 0x200000;
         uint terrainOffset = (uint)(
@@ -3489,7 +3517,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         if (CullByPs1WorldObjectWinding(a, b, c, f)) return;
         // Generated surfaces have their own topology, unrelated to the
         // winding and draw order of the one packet that triggered them.
-        if (!f.VehicleReplacement && CullByPacketNclip(a, b, c, f)) return;
+        if (!f.MeshReplacement && CullByPacketNclip(a, b, c, f)) return;
         if (TraceModalRects && GpuHle.NativeModalActive && _modalTriLines++ < 300)
         {
             float lo = Math.Min(a.X, Math.Min(b.X, c.X));
@@ -3699,7 +3727,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
             f.Material != HleMaterialKind.ScreenEffect &&
             (f.Material != HleMaterialKind.WaterBase || DiagnosticWaterBaseDepthWrite);
         bool sourceOpaqueDepthTest =
-            (f.VehicleReplacement || f.N64RouteDepthCompare || SceneryDepthCompare && UsesSceneryDepthCompare(f, coherentRasterDepth)) &&
+            (f.MeshReplacement || f.N64RouteDepthCompare || SceneryDepthCompare && UsesSceneryDepthCompare(f, coherentRasterDepth)) &&
             !f.SemiTrans &&
             coherentRasterDepth;
         bool dreamcastTerrainDepth =
@@ -5788,6 +5816,17 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
                     ? 1
                     : 0);
             PrimUniform1(_uAnisotropy, Math.Clamp(ConfigManager.View.AnisotropicFiltering, 1, 16));
+            if (DetailRenderer.EnvironmentEnabled && _oilRevision != DetailRenderer.ContactRevision) {
+                _oilRevision = DetailRenderer.ContactRevision;
+                Vector4 xAxis = DetailRenderer.WorldX, zAxis = DetailRenderer.WorldZ;
+                PrimUniform4(_uOilX, xAxis.X, xAxis.Y, xAxis.Z, xAxis.W);
+                PrimUniform4(_uOilZ, zAxis.X, zAxis.Y, zAxis.Z, zAxis.W);
+                PrimUniform1(_uOilContacts, DetailRenderer.ContactCount);
+                for (int i = 0; i < DetailRenderer.ContactCount; i++) {
+                    Vector4 a = DetailRenderer.Contacts[i];
+                    PrimUniform4(_oilContactLocations[i], a.X, a.Y, a.Z, a.W);
+                }
+            }
             PrimUniform1(_uEnhancedShadows, ConfigManager.View.EnhancedShadows ? 1 : 0);
             PrimUniform1(
                 _uEnhancedParticles,

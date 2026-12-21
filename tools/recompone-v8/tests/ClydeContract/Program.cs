@@ -20,42 +20,42 @@ int[] translation=[0,0,800];
 V[] samples=[new(64,-36,73),new(71,-22,171),new(65,-33,162)];
 void Register(int group,uint owner,uint address)
 {
-    ClydeRenderer.Begin(group,owner,samples);
+    DetailRenderer.Begin(group,owner,samples);
     foreach(V p in samples)
-        ClydeRenderer.Observe((int)p.X,(int)p.Y,(int)p.Z,rotation,translation,160<<16,120<<16,256,1);
-    ClydeRenderer.End(address,address+256);
+        DetailRenderer.Observe((int)p.X,(int)p.Y,(int)p.Z,rotation,translation,160<<16,120<<16,256,1);
+    DetailRenderer.End(address,address+256);
 }
 var anchor=new HleVertex{HasViewSpace=true,ProjectionCenterX=672,ProjectionCenterY=376,ViewX=64,ViewY=-36,ViewZ=873};
 var flags=new PrimFlags{PacketAddress=0x4000,Vehicle=true,OtIndex=64};
-Check(ClydeRenderer.Identify(0x96e5cbde58d3be7b)==3,"front");
+Check(DetailRenderer.Identify(0x96e5cbde58d3be7b)==3,"front");
 foreach(ulong hash in new ulong[]{0,0x185593e753c31622,0xae0f2ffb8029fbfe,0x8fb3b5c463350581,0x516e8ccf2063b356})
-    Check(ClydeRenderer.Identify(hash)<0,"native damaged panel");
+    Check(DetailRenderer.Identify(hash)<0,"native damaged panel");
 Register(3,123,0x80004000);
-Check(ClydeRenderer.Submit(sink,flags,anchor),"draw");
+Check(DetailRenderer.Submit(sink,flags,anchor),"draw");
 Check(sink.Center==(672f,376f),"VRAM draw offset");
 int count=sink.Count;
-Check(count>200 && ClydeRenderer.Submit(sink,flags,anchor) && count==sink.Count,"once per part");
+Check(count>200 && DetailRenderer.Submit(sink,flags,anchor) && count==sink.Count,"once per part");
 Register(101,456,0x4000);
-Check(!ClydeRenderer.Submit(sink,flags,anchor),"other vehicle");
+Check(!DetailRenderer.Submit(sink,flags,anchor),"other vehicle");
 Register(101,123,0x4000);
-Check(ClydeRenderer.Submit(sink,flags,anchor),"attached wheel");
+Check(DetailRenderer.Submit(sink,flags,anchor),"attached wheel");
 Register(8,123,0x4000);
-Check(!ClydeRenderer.Submit(sink,flags,new HleVertex()),"missing projection");
+Check(!DetailRenderer.Submit(sink,flags,new HleVertex()),"missing projection");
 Register(10,123,0x4000);
 GpuHle.DebugGameplayTick++;
-Check(ClydeRenderer.Submit(sink,flags,anchor),"heartbeat precedes previous table submission");
+Check(DetailRenderer.Submit(sink,flags,anchor),"heartbeat precedes previous table submission");
 Register(10,123,0x5000);
-Check(!ClydeRenderer.Submit(sink,flags,anchor),"retired ordering table");
+Check(!DetailRenderer.Submit(sink,flags,anchor),"retired ordering table");
 GpuHle.DebugGameplayTick+=2;
 flags.PacketAddress=0x5000;
-Check(!ClydeRenderer.Submit(sink,flags,anchor),"stale");
+Check(!DetailRenderer.Submit(sink,flags,anchor),"stale");
 flags.PacketAddress=0x4000;
 Register(10,123,0x4000);
 Register(-1,123,0x4000);
-Check(!ClydeRenderer.Submit(sink,flags,anchor),"recycled");
+Check(!DetailRenderer.Submit(sink,flags,anchor),"recycled");
 Register(10,123,0x4000);
 GpuHle.ResetSceneTracking();
-Check(!ClydeRenderer.Submit(sink,flags,anchor),"scene reset");
+Check(!DetailRenderer.Submit(sink,flags,anchor),"scene reset");
 
 if(args.Length==1) {
     using var file=new BinaryReader(File.OpenRead(args[0]));
@@ -92,7 +92,7 @@ if(args.Length==1) {
         V8Compat.TraceMeshRenderPost(cpu,ram);
         var first=new HleVertex{HasViewSpace=true,ViewX=BitConverter.ToInt16(data,0),
             ViewY=8-BitConverter.ToInt16(data,4),ViewZ=depth+BitConverter.ToInt16(data,2)};
-        bool replaced=ClydeRenderer.Submit(sink,flags,first);
+        bool replaced=DetailRenderer.Submit(sink,flags,first);
         Check(replaced==(id is 3 or 8 or 10 or 12 or >=100),"disc group "+id);
         if(replaced) Check(sink.LastDepth is >500 and <1100,"scene depth "+id);
         Check(ram.Ram.SequenceEqual(original),"guest RAM changed");
@@ -102,12 +102,22 @@ if(args.Length==1) {
     Console.WriteLine($"Disc fixture passed for {tested} groups using native RTPT");
 }
 
-var panels=new[]{3,8,10,12}.Concat(Enumerable.Range(100,10)).ToDictionary(i=>i,i=>new ClydeModel(i));
+var panels=new[]{3,8,10,12}.Concat(Enumerable.Range(100,10)).ToDictionary(i=>i,i=>new DetailMesh(i));
 foreach(var (id,model) in panels) {
     Check(model.Indices.Count%3==0 && model.Points.Count>0 && model.Points.Count<model.Indices.Count,"triangles");
     foreach(var p in model.Points)
         Check(MathF.Abs(p.Normal.Length()-1)<.001f && float.IsFinite(p.Position.Length()),"unit normal "+id);
 }
+foreach(int id in new[]{214,215,223,231,232,241,249,360}) {
+    var model=new DetailMesh(id);
+    Check(model.Indices.Count>0 && model.Indices.Count%3==0,"scenery triangles "+id);
+    foreach(int index in model.Indices) {
+        var p=model.Points[index];
+        Check(MathF.Abs(p.Normal.Length()-1)<.001f && float.IsFinite(p.Position.Length()),"scenery vertex "+id);
+    }
+}
+Check(DetailMesh.OilGroup(0)==-1,"unknown scenery");
+Console.WriteLine("Oil Fields contract passed for eight groups.");
 // Offline fixture uses the bank 1 slot pivots. Wheel bank 13 group 5 matched the live run,
 // the runtime follows whichever wheel the guest actually selects.
 using var output=new BinaryWriter(File.Create("clyde.bin"));
@@ -128,7 +138,7 @@ for(int frame=0;frame<36;frame++) {
         }
         foreach(var index in panels[parts[i]].Indices) {
             var p=panels[parts[i]].Points[index];
-            var v=ClydeRenderer.Project(p,local*camera,new V(640,360,1750),1);
+            var v=DetailRenderer.Project(p,local*camera,new V(640,360,1750),1);
             Check(v.ViewZ>0 && float.IsFinite(v.X+v.Y),"projection");
             output.Write(v.X);output.Write(v.Y);output.Write(v.ViewZ);
             output.Write(v.R);output.Write(v.G);output.Write(v.B);output.Write((byte)255);
@@ -144,7 +154,7 @@ sealed class Sink:IGpuBackend
     public bool Ready=>true;
     public void DrawTri(in HleVertex a,in HleVertex b,in HleVertex c,in PrimFlags f)
     {
-        if(!f.VehicleReplacement || !f.Vehicle || !f.Gouraud || f.Textured || f.OtIndex!=64 || !a.HasViewSpace || !float.IsFinite(a.X+b.Y+c.Z))
+        if(!f.MeshReplacement || !f.Vehicle || !f.Gouraud || f.Textured || f.OtIndex!=64 || !a.HasViewSpace || !float.IsFinite(a.X+b.Y+c.Z))
             throw new Exception("invalid submission");
         Count++; Center=(a.ProjectionCenterX,a.ProjectionCenterY); LastDepth=a.ViewZ;
     }

@@ -5,9 +5,9 @@ namespace RecompOne.Runtime.Hle;
 
 // Local XOBF coordinates. +Z is the grille and Y increases downwards.
 // The original game owns the pivots and switches each panel independently.
-internal sealed class ClydeModel
+internal sealed partial class DetailMesh
 {
-    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather }
+    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon }
     internal readonly record struct Point(V Position, V Normal, Finish Surface);
     readonly List<Point> corners = [];
     internal readonly List<Point> Points = [];
@@ -240,9 +240,10 @@ internal sealed class ClydeModel
         }
     }
 
-    internal ClydeModel(int group)
+    internal DetailMesh(int group)
     {
         switch(group) {
+            case >= 200: OilField(group-200); break;
             case 3: Nose(); break;
             case 8: Door(); break;
             case 10: Tail(); Wheel(new V(21,-29,-170),Z,26,17,true); break;

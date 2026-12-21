@@ -1,15 +1,26 @@
 using System.Numerics;
 using V = System.Numerics.Vector3;
-using Finish = RecompOne.Runtime.Hle.ClydeModel.Finish;
+using Finish = RecompOne.Runtime.Hle.DetailMesh.Finish;
 
 namespace RecompOne.Runtime.Hle;
 
 // Only observe guest draws. Never change RT, SZ, ordering tables or guest RAM.
-internal static class ClydeRenderer
+internal static class DetailRenderer
 {
-    internal static readonly bool Enabled =
+    internal static readonly bool EnvironmentEnabled =
+        Environment.GetEnvironmentVariable("RECOMPONE_OIL_2026") == "1";
+    internal static readonly bool VehicleEnabled =
         Environment.GetEnvironmentVariable("RECOMPONE_CLYDE_2026") == "1";
-    static readonly Dictionary<int,ClydeModel> Models = [];
+    internal static readonly bool Enabled = EnvironmentEnabled || VehicleEnabled;
+    internal static bool OilActive { get; private set; }
+    internal static Vector4 WorldX, WorldZ;
+    internal static bool NeedsCamera;
+    static readonly HashSet<int> loggedProps = [];
+    internal static readonly Vector4[] Contacts = new Vector4[16];
+    internal static int ContactCount { get; private set; }
+    internal static int ContactRevision { get; private set; }
+
+    static readonly Dictionary<int,DetailMesh> Models = [];
     static readonly Dictionary<uint,Draw> Packets = [];
     static readonly HashSet<uint> Owners = [];
     static int tick=-1;
@@ -42,6 +53,9 @@ internal static class ClydeRenderer
     internal static void Clear()
     {
         Packets.Clear(); Owners.Clear(); pending=null; tick=-1;
+        OilActive=false;
+        ContactCount=0;
+        ContactRevision++;
     }
 
     internal static void Begin(int group,uint owner,V[] source)
@@ -49,6 +63,9 @@ internal static class ClydeRenderer
         if(tick!=GpuHle.DebugGameplayTick) {
             Clear();
             tick=GpuHle.DebugGameplayTick;
+            OilActive=EnvironmentEnabled && GpuHle.GameplayActive &&
+                Dispatch.Dispatcher.ActiveNames.Contains("OILFIELD", StringComparer.OrdinalIgnoreCase);
+            NeedsCamera=OilActive;
         }
         pending=group<0 ? null : new Draw(group,owner,source);
         if(group is 3 or 8 or 10) Owners.Add(owner);
@@ -74,6 +91,27 @@ internal static class ClydeRenderer
         pending=null;
         if(start==0 || end<=start || end-start>65536) return;
         if(d is null && Packets.Count==0) return;
+        if(OilActive && d is { Samples:>=3, Invalid:false }) {
+            (float y,float radius) = d.Group switch {
+                8 => (31,138), 214 => (821,315), 215 or 223 => (0,99),
+                231 => (148,192), 241 => (880,370), 249 => (0,124),
+                360 => (1286,185), _ => (0,0)
+            };
+            V foot=V.Transform(new V(0,y,0),d.Pose);
+            if(radius>0 && foot.Z>0) {
+                int index=ContactCount;
+                if(index==Contacts.Length) {
+                    index=0;
+                    for(int i=1;i<Contacts.Length;i++)
+                        if(Contacts[i].Z>Contacts[index].Z) index=i;
+                }
+                if(ContactCount<Contacts.Length || Contacts[index].Z>foot.Z) {
+                    Contacts[index]=new Vector4(foot,radius);
+                    ContactCount=Math.Min(ContactCount+1,Contacts.Length);
+                    ContactRevision++;
+                }
+            }
+        }
         for(uint offset=0;offset<end-start;offset+=4) {
             uint key=(start+offset)&0x1fffff;
             if(d is {Samples:>=3,Invalid:false} && d.Lens.Z>0 && d.Scale>0)
@@ -99,6 +137,16 @@ internal static class ClydeRenderer
         float edge=MathF.Pow(1-Math.Clamp(V.Dot(eye,normal),0,1),4);
         float light=.46f+.64f*MathF.Max(0,V.Dot(normal,Sun));
         return f switch {
+            Finish.Steel => new V(62,67,74)*light+env*.12f,
+            Finish.Oxide => new V(176,61,25)*light+env*.07f,
+            Finish.Yellow => new V(246,169,41)*light,
+            Finish.Rock => new V(133,76,43)*light,
+            Finish.Sand => new V(209,147,86)*light,
+            Finish.Sage => new V(156,158,76)*light,
+            Finish.Pine => new V(76,96,48)*light,
+            Finish.Bark => new V(119,74,39)*light,
+            Finish.Concrete => new V(145,133,108)*light,
+            Finish.Beacon => new V(255,63,18),
             Finish.Paint => new V(6,84,113)*light+env*(.24f+.43f*edge)+new V(205*gloss),
             Finish.Glass => new V(3,6,10)+env*(.22f+.5f*edge)+new V(66,90,106)*strip+new V(195*gloss),
             Finish.Chrome => env*.94f+new V(24+220*gloss),
@@ -113,7 +161,7 @@ internal static class ClydeRenderer
         };
     }
 
-    internal static HleVertex Project(ClydeModel.Point p,Matrix4x4 pose,V lens,float scale)
+    internal static HleVertex Project(DetailMesh.Point p,Matrix4x4 pose,V lens,float scale)
     {
         V v=V.Transform(p.Position,pose)*scale;
         V n=V.Normalize(V.TransformNormal(p.Normal,pose));
@@ -132,9 +180,12 @@ internal static class ClydeRenderer
         // Rev 1 advances the gameplay heartbeat before submitting the last
         // completed ordering table. Begin clears it on the next mesh build.
         int age=GpuHle.DebugGameplayTick-tick;
-        if(!flags.Vehicle || !GpuHle.GameplayActive || age is <0 or >1 ||
+        if(!GpuHle.GameplayActive || age is <0 or >1 ||
             !Packets.TryGetValue(flags.PacketAddress&0x1fffff,out var d) ||
-            !Owners.Contains(d.Owner) || d.Invalid) return false;
+            d.Invalid) return false;
+        bool scenery=d.Group>=200;
+        if(scenery ? (!OilActive || flags.Vehicle) : (!flags.Vehicle || !Owners.Contains(d.Owner)))
+            return false;
         if(d.Sent) return true;
         // Require actual correspondence before replacing any part of this draw.
         bool match=false;
@@ -148,13 +199,13 @@ internal static class ClydeRenderer
         if(!match || MathF.Abs(d.Pose.GetDeterminant())<.01f) {
             d.Invalid=true; return false;
         }
-        if(!Models.TryGetValue(d.Group,out var model)) Models[d.Group]=model=new ClydeModel(d.Group);
+        if(!Models.TryGetValue(d.Group,out var model)) Models[d.Group]=model=new DetailMesh(d.Group);
         var points=model.Points;
         var buffer=System.Buffers.ArrayPool<HleVertex>.Shared.Rent(points.Count);
         try {
             // Rev 1 loads wheel translation at 2^10 units versus 2^8 for
             // body panels. Normalize depth after comparing the native anchor.
-            float sceneScale=d.Group>=100 ? .25f : 1f;
+            float sceneScale=d.Group is >=100 and <110 ? .25f : 1f;
             // The packet anchor includes the active VRAM draw offset.
             // Raw GTE projection centres refer to the unshifted viewport.
             V viewport=new(anchor.ProjectionCenterX,anchor.ProjectionCenterY,d.Lens.Z);
@@ -164,13 +215,15 @@ internal static class ClydeRenderer
                     d.Invalid=true; return false;
                 }
             }
-            var material=new PrimFlags {Vehicle=true,VehicleReplacement=true,Gouraud=true,Material=HleMaterialKind.Opaque,
+            var material=new PrimFlags {Vehicle=!scenery,MeshReplacement=true,Gouraud=true,Material=HleMaterialKind.Opaque,
                 OtIndex=flags.OtIndex,PacketAddress=flags.PacketAddress};
             var indices=model.Indices;
             for(int i=0;i<indices.Count;i+=3)
                 backend.DrawTri(buffer[indices[i]],buffer[indices[i+1]],buffer[indices[i+2]],material);
             d.Sent=true;
-            if(logged++<32)
+            if(scenery && loggedProps.Add(d.Group))
+                Console.Error.WriteLine($"[Oil2026] group={d.Group-200} triangles={indices.Count/3} tick={tick}");
+            if(!scenery && logged++<32)
                 Console.Error.WriteLine($"[Clyde2026] group={d.Group} triangles={indices.Count/3} tick={tick}");
             return true;
         } finally { System.Buffers.ArrayPool<HleVertex>.Shared.Return(buffer); }

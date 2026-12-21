@@ -36,14 +36,14 @@ class PanoramaTest(unittest.TestCase):
             cls.program[name].value = value
 
     def draw(self, wrap, replacement, smooth, *, true_color=0, world=0, mip=False,
-             mipmaps=0, modulation=128, bias=0.0):
+             mipmaps=0, modulation=128, bias=0.0, oil=False):
         self.program['uTrueColor'].value = true_color
         if 'uWorldTrueColor' in self.program:
             self.program['uWorldTrueColor'].value = world
         self.program['uTextureMipmaps'].value = mipmaps
         mip_rect = (0, 0, 8, 8) if mip else (0, 0, 0, 0)
         self.program['uTextureSmoothing'].value = smooth
-        flags = 0x100 | (wrap << 25)
+        flags = 0x100 | (wrap << 25) | (oil << 26)
         rect = (0, 0, 1024, 1) if replacement else (0, 0, 0, 0)
         vertices = b''.join(struct.pack('=2f3i26f', x, y, modulation * 0x010101, 0, flags,
                                         x-64, 0, 1, 100, 0.5, 0, 0, 0, 0, 0, 255, 0,
@@ -86,6 +86,16 @@ class PanoramaTest(unittest.TestCase):
         self.assertEqual(pixel(mip=True), pixel(mipmaps=1))
         self.assertEqual(pixel(mip=True, mipmaps=1), bytes((40, 60, 180)))
         self.assertEqual(pixel(mip=True, mipmaps=1, bias=10/255), bytes((50, 60, 180)))
+        self.assertEqual(pixel(oil=True), pixel())
+        ground = pixel(mip=True, mipmaps=1, oil=True)
+        self.assertGreater(ground[0], 40)
+        self.program['uEnhancedShadows'].value = 1
+        self.program['uOilContact'].write(struct.pack('=64f', 0, 0, 0, 10, *([0]*60)))
+        self.program['uOilContacts'].value = 1
+        self.assertLess(pixel(mip=True, mipmaps=1, oil=True)[0], ground[0])
+        self.assertEqual(pixel(mip=True, mipmaps=1), bytes((40, 60, 180)))
+        self.program['uOilContacts'].value = 0
+        self.program['uEnhancedShadows'].value = 0
         terrain.release()
 
     def test_edges(self):
