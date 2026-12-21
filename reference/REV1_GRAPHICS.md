@@ -371,15 +371,99 @@ with different output sizes. They do not predict live frame pacing.
 Both installed launchers passed the SLUS_005.10 source probe. The previous
 DLL and launcher are in backup-before-distance in the Phase 3 folder.
 
-## Phase 4 plan — stable terrain and longer scenery visibility
+## Phase 4 plan — models, materials and combat
 
-Proposed scope for original USA Rev 1, starting from d76bdcb. The first
-visual goal is to keep the ski slope, flags and trees together through a
-turn, and the refinery structures grounded as the player approaches.
-Use Ski Resort and Oil Fields as the first pair. Keep the Phase 3 install,
-save files, game timing, physics, collision and damage intact.
+Proposed for original USA Rev 1 from d76bdcb. The first deliverable is
+a playable comparison of two upgraded vehicles driving and fighting on
+Ski Resort and Oil Fields. Judge it from the chase camera as well as
+close up. Keep the Phase 3 installation and fallback intact.
 
-### 4A — Find the first broken frame
+### How to choose the work
+
+Rank upgrades by how often players see them, how much screen area or
+silhouette they change, and how many vehicles or maps can reuse them.
+Charge for authoring time, visual regressions and frame time. These are
+initial estimates. Reorder after the first matched gameplay captures.
+
+| Priority | Upgrade | Expected reach and payoff | Effort |
+|---|---|---|---|
+| 1 | Vehicle geometry and shared parts | The player's car stays in view across every arena. A second car tests reuse. | Medium for shared parts, high per full body |
+| 2 | Road, ground and sky materials | Large areas in every chase view. Existing atlas and panorama tools reduce work. | Medium |
+| 3 | Contact shadows, paint, glass and lights | Ground upgraded cars and carry one material treatment across them. | Medium |
+| 4 | Repeated scenery meshes | Replace the most visible flat or angular props on each route. | Medium per family |
+| 5 | Weapon models and combat effects | Reuse the same weapons and effects across drivers and arenas. | Medium, with high overdraw risk |
+
+### 4A — Make the cars visibly different
+
+1. Capture Phase 3 controls at fixed output size. Use the existing
+   Clydesdale as the reference and Sheila's vehicle as the proposed
+   second body. Verify live group ownership with index_rev1_meshes.py
+   and mesh traces before deciding which parts can be shared.
+2. Extract reusable wheel, tyre, rim, lamp and trim construction from
+   the Clyde path. Preserve per-car proportions, wheel offsets and
+   steering. Prioritise rear silhouettes, arches, bumpers, exhausts,
+   spare wheels and roof attachments visible while driving. Spend
+   bespoke modelling time on the second body before detailing interiors.
+3. Extend the existing paint, glass, chrome, headlight and tail-light
+   support to both vehicles. Add a soft contact shadow under the wheels
+   and body. Check slopes, jumps, landings and tunnels for floating
+   shadows or light leaking through the ground.
+4. Test both as player and opponent, with weapons attached and parts
+   damaged. Keep native models for unverified parts and damage states.
+   Reject duplicate wheels, detached lamps, ghost panels and stale poses.
+   Count verified parts per vehicle and record the time to adapt car two
+   before committing to a roster-wide conversion.
+
+### 4B — Upgrade the view around the car
+
+- Start with snow, road edges and trees on Ski Resort, then gravel,
+  asphalt and the refinery skyline on Oil Fields. Compare against the
+  existing Phase 2 refinery meshes. Use Casino City to check night
+  contrast, bright signage and reflections.
+- Confirm the loaded texture regions in gameplay. Prioritise by visible
+  area and reuse. Author tileable detail at driving scale, preserve
+  markings, palette lighting and cutouts, and check mip transitions in
+  motion. Review each panorama through a full turn for seams and horizon
+  alignment. Reuse the pack builder across all ten arenas.
+- Rank scenery by visible size and repetition. Start with snow-covered
+  pines and gates, then pick the next family from actual captures.
+  Preserve destruction states and use cheaper distant models. Check that
+  silhouettes agree with the original collision boundaries.
+- Deliver a ten-arena contact sheet with a coverage list identifying
+  upgraded materials, new models and remaining native assets per arena.
+
+### 4C — Make combat easier to read
+
+- Upgrade one frequently visible mounted weapon and its projectile first.
+  Verify attachment, recoil, pickup and removal on both pilot cars.
+- Add short explosion lighting, sparks, smoke and surface-specific dust
+  or snow spray using copied events and a separate visual random stream.
+  Cap overlapping particles and lights per view. Preserve the original
+  hit timing, damage, projectile path, audio and visibility of the HUD.
+- Compare one quiet drive and one heavy firefight with each feature
+  toggled independently. Cut effects that obscure opponents or cause
+  stutter before reducing vehicle detail.
+
+### Scope and evidence
+
+Deliver the two-car comparison first, then expand shared upgrades using
+measured coverage. For each step include matched chase-view stills, a
+short moving comparison and frame-time results. Match camera pose,
+location, output size and lighting. Label divergent routes. A change
+visible only in a turntable or zoomed crop has low priority.
+
+Defer full interiors, individual rebuilds of every structure, real-time
+scene reflections, further resolution increases and a complete HUD
+redesign. Revisit these after the first comparison. The existing 4x
+internal scale, 4x MSAA and 16x filtering are the quality baseline.
+
+### 4.1 — Terrain stability alongside the art work
+
+Keep this investigation independent so modelling can proceed. Preserve
+the original simulation, input timing, object logic and collision data.
+Use read-only render transforms and fall back on uncertain matches.
+
+#### Find the first broken frame
 
 - Preserve the failing skiD2 trace if available. Start around tick 3279
   and match vehicle position, camera heading and pitch against the trace
@@ -398,7 +482,7 @@ save files, game timing, physics, collision and damage intact.
   and inspect consecutive images for flashing. If the failure cannot be
   reproduced, keep it open and ship diagnostics separately if useful.
 
-### 4B — Bring distant scenery into view
+#### Check distant scenery during the model rollout
 
 - Measure when trees, gates, pumpjacks, towers and pipes disappear versus
   the surrounding ground. Distinguish a missing object from an early
@@ -411,7 +495,7 @@ save files, game timing, physics, collision and damage intact.
   clips for floating props, double images, hard cutoffs and visible seams.
   Keep 96 cells as the initial terrain ceiling and leave near terrain alone.
 
-### 4C — Measure smoothness and package
+### Phase 4 release checks
 
 - Run hidden and muted in an isolated copy with disposable cards. Check
   for an existing game first. Set RECOMPONE_WINDOW_VISIBLE=0,
