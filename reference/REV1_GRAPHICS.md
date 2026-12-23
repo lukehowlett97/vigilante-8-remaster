@@ -576,3 +576,37 @@ and extended profiles also change sampling and the routes can diverge,
 so these runs do not isolate the cause. Preserve the logs under the local
 Studio4/test scratch directory. This remains a model preview pending
 the Phase 4.1 investigation, broader map coverage and damage checks.
+
+### Phase 4A second vehicle — Sheila
+
+Select Sheila in the standard play_phase4.cmd launcher. The rally switch
+now also enables the intact buggy. Live Oil Fields traces matched COMMON
+bank 2 groups 0, 6 and 8. Runtime model IDs 30–32 use nine fractional
+bits. The wheel group IDs are 100 at the front and 106 at the rear with
+ten fractional bits. Keep the native anchor comparison ahead of depth
+normalization. The new body features orange panels, a cage, a rear wing,
+tubular wishbones and twin exhausts. These details are visual. The game
+continues to supply steering and suspension transforms. Unmatched damaged
+panels and weapons use the original renderer.
+
+Running rally_studio.py from source now adds a Sheila view automatically.
+For the prebuilt dump workflow add --sheila path/to/sheila.bin alongside
+--models. The split view compares the Clydesdale versions. Sheila has a
+separate 36-angle model and a matched Oil Fields gameplay comparison in
+model/sheila.jpg. Left shows the previous version and right the new model,
+at frames 945 and 1010. The first two camera poses match closely. The
+replays diverge later, so avoid using later frames for visual comparisons.
+
+The source-only build matched all three model dumps from the staged build.
+ClydeContract checked 27 native groups, damage fallback, wheel ownership,
+lamp placement, depth and unchanged guest memory. Sheila uses 12,240
+triangles in the studio. Both previous Clydesdale dumps were byte-identical.
+The standard Oil Fields replay completed 2100 polls with 1491 complete
+terrain tables. A verbose Ski Resort trace ended after 3574 tables without
+a completion marker. The cause is unknown.
+The repeat without verbose mesh tracing completed 4700 polls and recorded
+4019 tables. It failed the terrain check with link repairs on 23 ticks
+between 3275 and 3304, even with the standard 80-cell range. Do not
+attribute the earlier flashing solely to extended range. See the local
+Studio4/test/s3_ski_resort.log. The previous preview runtime and viewer
+are in backup-before-sheila. The updated launcher passed the source probe.

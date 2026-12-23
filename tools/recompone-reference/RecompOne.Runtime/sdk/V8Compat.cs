@@ -1082,7 +1082,7 @@ public static class V8Compat
             {
                 uint count = m.ReadU32(c.A0 + 4);
                 uint start = m.ReadU32(c.A0 + 8);
-                if (vehicleMesh && Hle.DetailRenderer.VehicleEnabled && count is 20 or 24 or 28 or 32 or 40 or 49 or 61)
+                if (vehicleMesh && Hle.DetailRenderer.VehicleEnabled && count is 20 or 24 or 28 or 29 or 32 or 37 or 39 or 40 or 49 or 61)
                     group = Hle.DetailRenderer.Identify(MeshVertexHash(m, start, count));
                 else if (!vehicleMesh && Hle.DetailRenderer.OilActive &&
                     count is 4 or 21 or 22 or 24 or 28 or 31 or 34 or 38 or 51 or 57)

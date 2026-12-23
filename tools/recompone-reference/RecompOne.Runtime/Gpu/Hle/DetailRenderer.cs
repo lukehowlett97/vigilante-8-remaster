@@ -70,6 +70,10 @@ internal static class DetailRenderer
     static int logged;
 
     internal static int Identify(ulong hash) => hash switch {
+        // Sheila, COMMON bank 2. Leave broken panels and attachments native.
+        0x31293c32b88e2ebd when DetailMesh.Phase4 => 30,
+        0xb04dfde3f1fb9372 when DetailMesh.Phase4 => 31,
+        0x42918ebda00c72cf when DetailMesh.Phase4 => 32,
         0x96e5cbde58d3be7b => 3, 0x190a29759cae7ea9 => 8,
         0xfd838b9b87bd6e5f => 10, 0xad70f63a5241b2d5 => 12,
         0x2279a16fe46912bd => 100, 0xba452f1dbf4b6c05 => 101,
@@ -112,7 +116,7 @@ internal static class DetailRenderer
             NeedsCamera=OilActive || (Lighting && GpuHle.GameplayActive);
         }
         pending=group<0 ? null : new Draw(group,owner,source);
-        if(group is 3 or 8 or 10) Owners.Add(owner);
+        if(group is 3 or 8 or 10 or 30 or 31 or 32) Owners.Add(owner);
     }
 
     internal static void Observe(int x,int y,int z,short[] r,int[] t,int ox,int oy,ushort h,float scale)
@@ -137,8 +141,15 @@ internal static class DetailRenderer
         if(d is null && Packets.Count==0) return;
         if(Lighting && d is { Samples:>=3, Invalid:false } && d.Pose.M43>1) {
             // Select the closest intact nose, using its own local lamp axes.
-            float distance=d.Pose.Translation.LengthSquared();
-            if(d.Group==3 && distance<nearestCar && Matrix4x4.Invert(d.Pose,out var inverse)) {
+            var carPose=d.Pose;
+            if(d.Group==30) {
+                // The buggy uses 9 fractional bits and the lamp shader
+                // expects +/-51, -14, +171 in 8-bit Clydesdale coordinates.
+                carPose.Translation*=.5f;
+                carPose=Matrix4x4.CreateTranslation(0,9,-45)*carPose;
+            }
+            float distance=carPose.Translation.LengthSquared();
+            if(d.Group is 3 or 30 && distance<nearestCar && Matrix4x4.Invert(carPose,out var inverse)) {
                 ViewToCar=inverse;
                 nearestCar=distance;
                 ContactRevision++;
@@ -161,11 +172,12 @@ internal static class DetailRenderer
         }
         if(OilActive && d is { Samples:>=3, Invalid:false }) {
             (float y,float radius) = d.Group switch {
-                8 => (31,138), 214 => (821,315), 215 or 223 => (0,99),
+                8 => (31,138), 31 => (112,111), 214 => (821,315), 215 or 223 => (0,99),
                 231 => (148,192), 241 => (880,370), 249 => (0,124),
                 360 => (1286,185), _ => (0,0)
             };
             V foot=V.Transform(new V(0,y,0),d.Pose);
+            if(d.Group==31) foot*=.5f;
             if(radius>0 && foot.Z>0) {
                 int index=ContactCount;
                 if(index==Contacts.Length) {
@@ -235,6 +247,7 @@ internal static class DetailRenderer
             }
         }
         return f switch {
+            Finish.Tangerine => new V(239,104,9)*light+env*(.13f+.37f*edge)+new V(215*gloss),
             Finish.Gold => new V(202,123,39)*light+env*.22f+new V(75,60,30)*gloss,
             Finish.Ivory => new V(228,213,181)*light+env*.13f,
             Finish.Graphite => new V(32,34,40)*light+env*.07f,
@@ -309,9 +322,11 @@ internal static class DetailRenderer
         var points=model.Points;
         var buffer=System.Buffers.ArrayPool<HleVertex>.Shared.Rent(points.Count);
         try {
-            // Rev 1 loads wheel translation at 2^10 units versus 2^8 for
-            // body panels. Normalize depth after comparing the native anchor.
-            float sceneScale=d.Group is >=100 and <110 ? .25f : 1f;
+            // Normalize the native 10-bit wheels, 9-bit buggy and 8-bit wagon
+            // only after checking the anchor in its original coordinate system.
+            float sceneScale=d.Group switch {
+                >=100 and <110 => .25f, 30 or 31 or 32 => .5f, _ => 1f
+            };
             // The packet anchor includes the active VRAM draw offset.
             // Raw GTE projection centres refer to the unshifted viewport.
             V viewport=new(anchor.ProjectionCenterX,anchor.ProjectionCenterY,d.Lens.Z);
@@ -334,7 +349,7 @@ internal static class DetailRenderer
             if(scenery && loggedProps.Add(d.Group))
                 Console.Error.WriteLine($"[Oil2026] group={d.Group-200} triangles={indices.Count/3} tick={tick}");
             if(!scenery && logged++<32)
-                Console.Error.WriteLine($"[Clyde2026] group={d.Group} triangles={indices.Count/3} tick={tick}");
+                Console.Error.WriteLine($"[{(d.Group is 30 or 31 or 32 ? "Sheila2026" : "Clyde2026")}] group={d.Group} triangles={indices.Count/3} tick={tick}");
             return true;
         } finally { System.Buffers.ArrayPool<HleVertex>.Shared.Return(buffer); }
     }

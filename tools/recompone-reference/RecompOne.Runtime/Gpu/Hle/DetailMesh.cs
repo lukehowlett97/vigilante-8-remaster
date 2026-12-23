@@ -7,7 +7,7 @@ namespace RecompOne.Runtime.Hle;
 // The original game owns the pivots and switches each panel independently.
 internal sealed partial class DetailMesh
 {
-    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon, TailLed, Gold, Ivory, Graphite }
+    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon, TailLed, Gold, Ivory, Graphite, Tangerine }
     internal readonly record struct Point(V Position, V Normal, Finish Surface);
     readonly List<Point> corners = [];
     internal readonly List<Point> Points = [];
@@ -261,6 +261,9 @@ internal sealed partial class DetailMesh
     {
         switch(group) {
             case >= 200: OilField(group-200); break;
+            case 30: BuggyFront(); break;
+            case 31: BuggyCockpit(); break;
+            case 32: BuggyRear(); break;
             case 3: Nose(); break;
             case 8: Door(); break;
             case 10: Tail(); Wheel(new V(21,-29,-170),Z,26,17,true); break;

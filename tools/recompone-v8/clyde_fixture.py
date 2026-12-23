@@ -14,12 +14,14 @@ def extract(cue, output):
         banks = [Model(body, 'V8') for _, _, _, tag, parent, body in walk_iff(data)
                  if (tag, parent) == (b'BIN ', b'XOBF')]
         with output.open('xb') as stream:
-            for bank, groups in [(1, (3, 8, 10, 12, 4, 9, 11, 13, 2, 7)), (13, range(10))]:
+            for bank, groups in [(1, (3, 8, 10, 12, 4, 9, 11, 13, 2, 7)),
+                                 (2, (0, 6, 8, 1, 7, 9, 12)), (13, range(10))]:
                 model = banks[bank]
                 for i in groups:
                     group = model.group(i)
                     start = group.vertex_offset
-                    stream.write(struct.pack('<ii', i if bank == 1 else i+100, group.vertex_count))
+                    part = {1: i, 2: {0:30, 6:31, 8:32}.get(i, 50+i), 13:i+100}[bank]
+                    stream.write(struct.pack('<ii', part, group.vertex_count))
                     stream.write(model.data[start:start+8*group.vertex_count])
     finally:
         disc.close()

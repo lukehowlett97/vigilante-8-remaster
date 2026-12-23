@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Clydesdale · Model studio</title>
+<title>V8 · Model studio</title>
 <style>
 *{box-sizing:border-box}body{background:#101619;color:#f4f1e7;margin:0;font:15px system-ui,sans-serif}
 main{width:min(94%,1120px,150vh);margin:3vh auto}
@@ -21,8 +21,8 @@ section{margin-top:14px}input{min-width:90px;flex:1;accent-color:#ffbb65;cursor:
 [hidden]{display:none}nav{gap:6px}@media(max-width:650px){header{margin-bottom:16px}button{padding:8px 11px}#badge,#angle{font-size:10px;padding:5px}}
 </style>
 <main>
-<header><div><b>V8 &nbsp; / &nbsp; MODEL STUDIO &nbsp; 01</b><h1>’70 Clydesdale</h1></div>
-<nav aria-label="Comparison"><button data-mode="0">Phase 3</button><button data-mode="2">Split</button><button data-mode="1">Phase 4 · Rally</button></nav></header>
+<header><div><b>V8 &nbsp; / &nbsp; MODEL STUDIO</b><h1>’70 Clydesdale</h1></div>
+<nav aria-label="Comparison"><button data-mode="0">Phase 3</button><button data-mode="2">Clyde split</button><button data-mode="1">Clyde · Rally</button><button hidden data-mode="3">Sheila · Rally</button></nav></header>
 <div id="stage">
 <img id="old" alt="Phase 3 model"><img id="rally" alt="Phase 4 rally model">
 <div id="line"></div><b id="badge"></b><output id="angle"></output>
@@ -37,17 +37,23 @@ section{margin-top:14px}input{min-width:90px;flex:1;accent-color:#ffbb65;cursor:
 const models=__MODELS__;
 const get=id=>document.getElementById(id);
 const turn=get('turn'),wipe=get('wipe'),stage=get('stage');
-let mode=1,zoom=false;
+const hasBuggy=models.length===3;
+document.querySelector('[data-mode="3"]').hidden=!hasBuggy;
+let mode=hasBuggy?3:1,zoom=false;
 function refresh(){
-  const i=Number(turn.value);
+  const i=Number(turn.value), buggy=mode===3;
+  document.querySelector('h1').textContent=buggy?'Sheila’s buggy':'’70 Clydesdale';
+  get('rally').alt=buggy?'Sheila’s rally buggy':'Clydesdale rally model';
   get('angle').textContent=i*10+'°';
   for(const [k,id] of ['old','rally'].entries()){
     const img=get(id);
-    if(img.dataset.frame!==turn.value){
-      img.src='data:image/webp;base64,'+models[k].frames[i];
-      img.dataset.frame=turn.value;
+    const model=buggy && k===1?2:k;
+    const frame=model+'-'+i;
+    if(img.dataset.frame!==frame){
+      img.src='data:image/webp;base64,'+models[model].frames[i];
+      img.dataset.frame=frame;
     }
-    img.hidden=mode!==2 && mode!==k;
+    img.hidden=mode!==2 && (buggy?1:mode)!==k;
     img.style.width=zoom?'150%':'100%';
     img.style.inset=zoom?'-25%':'0';
   }
@@ -55,7 +61,7 @@ function refresh(){
   get('rally').style.clipPath=mode===2?'inset(0 0 0 '+cut+'%)':'none';
   get('compare').hidden=get('line').hidden=mode!==2;
   get('line').style.left=wipe.value+'%';
-  get('badge').textContent=mode===2?'03  /  04':models[mode].triangles.toLocaleString('en-GB')+' TRIANGLES';
+  get('badge').textContent=mode===2?'03  /  04':models[buggy?2:mode].triangles.toLocaleString('en-GB')+' TRIANGLES';
   document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.mode===mode));
   get('zoom').setAttribute('aria-pressed',zoom);
 }
