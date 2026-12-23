@@ -515,3 +515,64 @@ Use read-only render transforms and fall back on uncertain matches.
 - Publish a separate Phase 4 launcher with a standard fallback only after
   these checks. Include matched before/after footage and measured costs.
   Keep experimental scenery optional if stability remains unresolved.
+
+## Phase 4A prototype — Clydesdale rally kit
+
+This first prototype covers Slick Clyde's intact Clydesdale. The previous
+vehicle and group checks still decide whether to replace each packet.
+RallyParts.cs supplies an axle-relative wheel shared across the existing
+ten wheel sizes and the spare, a curved ivory roof, flared arches, a rack,
+rear louvres, twin exhausts, a hood intake and auxiliary lights. The lamps
+are modelled lenses. They do not cast additional beams. The central roof
+pair leaves more space for the original weapon mounts than the first
+four-lamp prototype. Other drivers and damaged groups keep their previous
+rendering. No collision, suspension or damage logic changed.
+
+### Build the comparison without game data
+
+Use a Linux machine with .NET 10 SDK, Python 3.10 or newer, and Mesa EGL
+with software OpenGL 3.3. The initial package restore needs NuGet and pip
+access or populated caches. From the checkout root run
+
+```sh
+python3 -m venv /tmp/v8studio
+/tmp/v8studio/bin/python -m pip install moderngl pillow
+/tmp/v8studio/bin/python tools/recompone-v8/rally_studio.py ../phase4/index.html
+```
+
+Open index.html locally in a browser. The single file contains both sets
+of 36 rendered views. It can be copied to another machine by itself.
+Use Split to compare a fixed angle and the slider to move the divider.
+The floor shadow is part of the studio. Gameplay uses the existing renderer.
+For separate Windows and Linux builds, run ClydeContract without arguments
+in two scratch folders with RECOMPONE_RALLY_2026 set to 0 and 1. Transfer
+the resulting clyde.bin files to the rendering machine and pass
+`--models path/to/before.bin path/to/after.bin` after the output path.
+
+A clean source build without the disc produced byte-identical model dumps
+to the Rev 1 staged build with the local 20-group disc fixture. The
+standard model matched the previous dump exactly at 10,164 triangles.
+The rally fixture uses 14,732 triangles with wheel group 105. The template
+checks wheel and complete vehicle budgets and verifies unit normals.
+Keep all dumps, generated HTML and gameplay captures outside Git.
+
+### Windows preview and limits
+
+Run play_phase4.cmd in the separate Phase 4 Preview folder for the rally
+model with Phase 3 standard settings. It chains through play_phase3_standard.cmd.
+Use play_phase4_extended.cmd to opt into the experimental longer terrain
+range and higher sampling. The original Phase 3 folder stays independent.
+The preview starts with copies of both cards. Progress is separate thereafter.
+The model folder has the comparison page and gameplay.jpg showing Phase 3
+on the left and the new model on the right at Oil Fields frame 1010 and
+Ski Resort frame 1295. Those images use the extended profile.
+
+The final extended Oil Fields replay completed 1513 consecutive terrain
+tables. The final extended Ski Resort replay completed 4700 polls but
+failed the terrain check with link recovery on 279 ticks, starting at
+1831 and concentrated around 3084–3338. The sorting limit never fired.
+The standard runs passed 4041 consecutive Ski Resort tables and 1513 Oil Fields tables. The standard
+and extended profiles also change sampling and the routes can diverge,
+so these runs do not isolate the cause. Preserve the logs under the local
+Studio4/test scratch directory. This remains a model preview pending
+the Phase 4.1 investigation, broader map coverage and damage checks.

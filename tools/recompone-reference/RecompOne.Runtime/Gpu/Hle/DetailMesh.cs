@@ -7,7 +7,7 @@ namespace RecompOne.Runtime.Hle;
 // The original game owns the pivots and switches each panel independently.
 internal sealed partial class DetailMesh
 {
-    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon, TailLed }
+    internal enum Finish { Paint, Glass, Chrome, Rubber, Alloy, Lamp, Amber, Red, Black, Stripe, Leather, Steel, Oxide, Yellow, Pine, Sage, Rock, Sand, Bark, Concrete, Beacon, TailLed, Gold, Ivory, Graphite }
     internal readonly record struct Point(V Position, V Normal, Finish Surface);
     readonly List<Point> corners = [];
     internal readonly List<Point> Points = [];
@@ -58,6 +58,10 @@ internal sealed partial class DetailMesh
 
     void Wheel(V p,V axle,float radius,float width,bool spare)
     {
+        if (Phase4) {
+            RallyWheel(p,axle,radius,width,spare);
+            return;
+        }
         float h=width/2;
         Ring(Rubber,p,axle,.96f*radius,.96f*radius,-h*.81f,h*.81f);
         for(int i=0;i<36;i++) {
@@ -129,6 +133,10 @@ internal sealed partial class DetailMesh
             Trim(Chrome,71,-26,1.6f);
             Trim(Chrome,73,-21,.7f);
             Trim(Finish.Stripe,72,-17,6);
+            if (Phase4) {
+                Trim(Finish.Gold,73,-13,1.8f);
+                Trim(Finish.Ivory,73,-11,1.3f);
+            }
             Trim(Chrome,70,4,2);
             Trim(Black,66,14,4);
         }
@@ -136,7 +144,8 @@ internal sealed partial class DetailMesh
 
     void Cabin(float a,float b)
     {
-        Box(Paint,new(0,-78,(a+b)/2),new(102,4,b-a));
+        if (Phase4) Crown(a,b);
+        else Box(Paint,new(0,-78,(a+b)/2),new(102,4,b-a));
         foreach(int s in new[]{-1,1}) {
             void Side(Finish f,float start,float end,float offset) {
                 V top=new((51+offset)*s,-77,0),bottom=new((65+offset)*s,-37,0);
@@ -159,6 +168,7 @@ internal sealed partial class DetailMesh
     void Arch(float z)
     {
         foreach(int s in new[]{-1,1}) {
+            if (Phase4) Fender(s,z);
             V At(float angle,float r,float x)=>new(x*s,27-MathF.Sin(angle)*r,z+MathF.Cos(angle)*r);
             for(int i=0;i<18;i++) {
                 float a=.26f+i*(MathF.PI-.52f)/18,b=.26f+(i+1)*(MathF.PI-.52f)/18;
@@ -171,6 +181,7 @@ internal sealed partial class DetailMesh
 
     void Nose()
     {
+        if (Phase4) RallyFront();
         Body(82,164); Arch(117);
         Pane(new(-51,-77,44),new(51,-77,44),new(65,-37,82),new(-65,-37,82));
         Box(Paint,new(0,-39,122),new(104,3,82));
@@ -218,6 +229,7 @@ internal sealed partial class DetailMesh
 
     void Tail()
     {
+        if (Phase4) RallyRear();
         Body(-155,-44); Cabin(-136,0); Arch(-78);
         Pane(new(-51,-77,-136),new(51,-77,-136),new(65,-36,-155),new(-65,-36,-155));
         Box(Paint,new(0,-11,-155),new(137,53,4));
@@ -241,7 +253,7 @@ internal sealed partial class DetailMesh
                 foreach(int y in new[]{-22,-17,-12})
                     Box(Finish.TailLed,new(s*52,y,-162.4f),new(11,1.5f,1));
             }
-            Box(Black,new(s*52,21,-162),new(10,6,15));
+            if (!Phase4) Box(Black,new(s*52,21,-162),new(10,6,15));
         }
     }
 

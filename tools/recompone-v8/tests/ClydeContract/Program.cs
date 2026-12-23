@@ -173,6 +173,15 @@ foreach(var (id,model) in panels) {
     foreach(var p in model.Points)
         Check(MathF.Abs(p.Normal.Length()-1)<.001f && float.IsFinite(p.Position.Length()),"unit normal "+id);
 }
+if(DetailMesh.Phase4) {
+    foreach(int id in Enumerable.Range(100,10).Append(12)) {
+        var wheel=panels[id];
+        Check(wheel.Points.Any(p=>p.Surface==DetailMesh.Finish.Gold),"rim "+id);
+        Check(wheel.Indices.Count/3<=2000,"wheel budget "+id);
+    }
+    Check(panels[10].Points.Any(p=>p.Surface==DetailMesh.Finish.Lamp),"rack lamps");
+    Check(panels[3].Points.Any(p=>p.Position.Z>185),"front spots");
+}
 foreach(int id in new[]{214,215,223,231,232,241,249,360}) {
     var model=new DetailMesh(id);
     Check(model.Indices.Count>0 && model.Indices.Count%3==0,"scenery triangles "+id);
@@ -188,6 +197,7 @@ Console.WriteLine("Oil Fields contract passed for eight groups.");
 using var output=new BinaryWriter(File.Create("clyde.bin"));
 int[] parts=[3,8,10,105,105,105,105];
 int vertices=parts.Sum(i=>panels[i].Indices.Count);
+Check(vertices/3<=16000,"fixture triangle budget");
 Console.WriteLine($"Clyde contract passed. Fixture triangles={vertices/3}");
 output.Write(vertices);
 for(int frame=0;frame<36;frame++) {

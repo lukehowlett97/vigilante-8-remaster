@@ -8,7 +8,7 @@ import moderngl
 from PIL import Image
 
 
-def build(source, out):
+def frames(source):
     os.environ['LIBGL_ALWAYS_SOFTWARE'] = '1'
     ctx = moderngl.create_standalone_context(backend='egl')
     program = ctx.program(vertex_shader="""#version 330
@@ -22,7 +22,6 @@ def build(source, out):
         in vec3 rgb;
         out vec4 frag;
         void main(){ frag=vec4(rgb,1.); }""")
-    out.mkdir(exist_ok=True, parents=True)
     fb = ctx.simple_framebuffer((2560,1440))
     fb.use()
     ctx.enable(moderngl.DEPTH_TEST)
@@ -34,11 +33,20 @@ def build(source, out):
         vao = ctx.vertex_array(program, [(vbo, '3f 4f1', 'p', 'color')])
         for i in range(36):
             vbo.write(f.read(vertices*16))
-            fb.clear(.20,.235,.28,1)
+            fb.clear(0,0,0,0)
             vao.render()
-            frame = Image.frombytes('RGB', fb.size, fb.read(), 'raw', 'RGB', 0, -1)
+            frame = Image.frombytes('RGBA', fb.size, fb.read(components=4), 'raw', 'RGBA', 0, -1)
             frame = frame.resize((1280,720), Image.Resampling.LANCZOS)
-            frame.save(out/f'{i}.png')
+            yield frame, vertices//3
+    ctx.release()
+
+
+def build(source, out):
+    out.mkdir(exist_ok=True, parents=True)
+    for i,(frame,_) in enumerate(frames(source)):
+        bg=Image.new('RGB',frame.size,(51,60,71))
+        bg.paste(frame,mask=frame.getchannel('A'))
+        bg.save(out/f'{i}.png')
     (out/'index.html').write_text("""<!DOCTYPE html><html lang="en">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Clydesdale • Phase 1</title>

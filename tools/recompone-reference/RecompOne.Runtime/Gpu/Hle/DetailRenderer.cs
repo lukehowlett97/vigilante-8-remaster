@@ -235,6 +235,9 @@ internal static class DetailRenderer
             }
         }
         return f switch {
+            Finish.Gold => new V(202,123,39)*light+env*.22f+new V(75,60,30)*gloss,
+            Finish.Ivory => new V(228,213,181)*light+env*.13f,
+            Finish.Graphite => new V(32,34,40)*light+env*.07f,
             Finish.Steel => new V(62,67,74)*light+env*.12f,
             Finish.Oxide => new V(176,61,25)*light+env*.07f,
             Finish.Yellow => new V(246,169,41)*light,
