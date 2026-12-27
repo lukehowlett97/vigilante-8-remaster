@@ -36,14 +36,14 @@ class PanoramaTest(unittest.TestCase):
             cls.program[name].value = value
 
     def draw(self, wrap, replacement, smooth, *, true_color=0, world=0, mip=False,
-             mipmaps=0, modulation=128, bias=0.0, oil=False, lights=False, road=False):
+             mipmaps=0, modulation=128, bias=0.0, oil=False, lights=False, road=False, ground_hd=False):
         self.program['uTrueColor'].value = true_color
         if 'uWorldTrueColor' in self.program:
             self.program['uWorldTrueColor'].value = world
         self.program['uTextureMipmaps'].value = mipmaps
         mip_rect = (0, 0, 8, 8) if mip else (0, 0, 0, 0)
         self.program['uTextureSmoothing'].value = smooth
-        flags = 0x100 | (wrap << 25) | (oil << 26) | (lights << 29) | (road << 30)
+        flags = 0x100 | (wrap << 25) | (oil << 26) | (lights << 29) | (road << 30) | (-int(ground_hd) << 31)
         rect = (0, 0, 1024, 1) if replacement else (0, 0, 0, 0)
         vertices = b''.join(struct.pack('=2f3i26f', x, y, modulation * 0x010101, 0, flags,
                                         x-64, 0, 1, 100, 0.5, 0, 0, 0, 0, 0, 255, 0,
@@ -116,6 +116,26 @@ class PanoramaTest(unittest.TestCase):
         self.program['uLampCount'].value = 1
         self.assertGreater(light(0,0,0)[0], unlit[0])
         self.program['uLampCount'].value = 0
+        # Isolate ground selection from the original diffuse and lighting.
+        detail = self.ctx.texture((1, 1), 4, bytes((255, 0, 0, 0)))
+        detail.use(6)
+        self.program['uGroundDetail'].value = 6
+        self.program['uOilX'].value = (1,0,0,0)
+        self.program['uOilZ'].value = (0,0,1,0)
+        plain = pixel()
+        self.assertEqual(pixel(ground_hd=True), plain)
+        road = pixel(road=True)
+        self.program['uGroundProfile'].value = 1
+        self.assertEqual(pixel(), plain)
+        gravel = pixel(ground_hd=True)
+        self.assertGreater(gravel[0], plain[0])
+        self.assertNotEqual(pixel(road=True), road)
+        self.program['uGroundProfile'].value = 2
+        self.assertLess(pixel(ground_hd=True)[0], gravel[0])
+        self.program['uGroundProfile'].value = 3
+        self.assertLess(pixel(ground_hd=True)[0], gravel[0])
+        self.program['uGroundProfile'].value = 0
+        detail.release()
         terrain.release()
 
     def test_edges(self):

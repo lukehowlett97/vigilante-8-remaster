@@ -1151,6 +1151,8 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
     }
 
     uint _vao, _vbo, _presentVao, _presentVbo, _progPrim, _progPresent, _progPresent24;
+    uint _groundDetail;
+    int _uGroundProfile;
     uint _presentFbo, _presentTex, _dreamcastWaterTexture;
     ulong _dreamcastWaterTextureRevision;
     int _presentW, _presentH;
@@ -1532,6 +1534,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         _uLampCount = _gl.GetUniformLocation(_progPrim, "uLampCount");
         for (int i=0; i<_lampLocations.Length; i++)
             _lampLocations[i] = _gl.GetUniformLocation(_progPrim, $"uLamp[{i}]");
+        _uGroundProfile = _gl.GetUniformLocation(_progPrim, "uGroundProfile");
         _uOilX = _gl.GetUniformLocation(_progPrim, "uOilX");
         _uOilZ = _gl.GetUniformLocation(_progPrim, "uOilZ");
         _uOilContacts = _gl.GetUniformLocation(_progPrim, "uOilContacts");
@@ -1557,6 +1560,8 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
 
         _gl.UseProgram(_progPrim);
         _gl.Uniform1(_gl.GetUniformLocation(_progPrim, "uVram"), 0);
+        _gl.Uniform1(_gl.GetUniformLocation(_progPrim, "uGroundDetail"), 6);
+        LoadGroundDetail();
         _gl.Uniform1(_gl.GetUniformLocation(_progPrim, "uDest"), 1);
         _gl.Uniform1(_gl.GetUniformLocation(_progPrim, "uHudSvg"), 2);
         _gl.Uniform1(
@@ -2114,6 +2119,13 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         }
         if (DetailRenderer.Lighting && GpuHle.GameplayActive && v.HasViewSpace &&
             !uiTexture && !f.Vehicle && !f.MeshReplacement) {
+            // Sign bit is reserved for the Rev 1 terrain banks. Unlike
+            // ordinary textured polygons these include unresolved cells too.
+            uint ground = f.PacketAddress & 0x1fffff;
+            if (_groundDetail != 0 && f.Gouraud && !f.SemiTrans &&
+                (f.Textured ? ground>=0x7bb50 && ground<0x8fb50 && (ground-0x7bb50)%40==0
+                            : ground>=0x933d0 && ground<0xa2fd0 && (ground-0x933d0)%28==0))
+                tpage |= int.MinValue;
             // Rev 1 route draws can lack a terrain atlas rectangle.
             if (f.Material == HleMaterialKind.TerrainRoute) tpage |= 1 << 30;
             else if (!f.SemiTrans && (f.Textured || (tpage & (1 << 27)) != 0))
@@ -5932,6 +5944,10 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         EnsureDreamcastWaterTexture();
         _gl.ActiveTexture(TextureUnit.Texture5);
         _gl.BindTexture(TextureTarget.Texture2D, _dreamcastWaterTexture);
+        if (_groundDetail != 0) {
+            _gl.ActiveTexture(TextureUnit.Texture6);
+            _gl.BindTexture(TextureTarget.Texture2D, _groundDetail);
+        }
         _gl.ActiveTexture(TextureUnit.Texture0);
         if (rt != null)
         {
@@ -5958,6 +5974,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
             PrimUniform1(_uAnisotropy, Math.Clamp(ConfigManager.View.AnisotropicFiltering, 1, 16));
             if ((DetailRenderer.EnvironmentEnabled || DetailRenderer.Lighting) && _oilRevision != DetailRenderer.ContactRevision) {
                 _oilRevision = DetailRenderer.ContactRevision;
+                PrimUniform1(_uGroundProfile, _groundDetail == 0 ? 0 : DetailRenderer.GroundProfile);
                 Vector4 xAxis = DetailRenderer.WorldX, zAxis = DetailRenderer.WorldZ;
                 PrimUniform4(_uOilX, xAxis.X, xAxis.Y, xAxis.Z, xAxis.W);
                 PrimUniform4(_uOilZ, zAxis.X, zAxis.Y, zAxis.Z, zAxis.W);
@@ -7572,6 +7589,35 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         _presentW = w; _presentH = h; _presentNearest = nearest;
     }
 
+    unsafe void LoadGroundDetail()
+    {
+        if (_groundDetail != 0 || Environment.GetEnvironmentVariable("RECOMPONE_GROUND_HD") != "1")
+            return;
+        const int size=2048;
+        string path=Path.Combine(AppContext.BaseDirectory,"ground-hd.rgba");
+        byte[] data;
+        try {
+            using var file=File.OpenRead(path);
+            if(file.Length!=size*size*4) throw new InvalidDataException("Unexpected relief map length");
+            data=new byte[size*size*4];
+            file.ReadExactly(data);
+        } catch(Exception error) when(error is IOException or UnauthorizedAccessException or InvalidDataException) {
+            Console.Error.WriteLine($"[GroundHD] fallback: {error.Message}");
+            return;
+        }
+        _groundDetail=_gl.GenTexture();
+        _gl.ActiveTexture(TextureUnit.Texture6);
+        _gl.BindTexture(TextureTarget.Texture2D,_groundDetail);
+        fixed(byte* pixels=data)
+            _gl.TexImage2D(TextureTarget.Texture2D,0,InternalFormat.Rgba8,size,size,0,
+                PixelFormat.Rgba,PixelType.UnsignedByte,pixels);
+        _gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMinFilter,(int)GLEnum.LinearMipmapLinear);
+        _gl.TexParameter(TextureTarget.Texture2D,TextureParameterName.TextureMagFilter,(int)GLEnum.Linear);
+        _gl.GenerateMipmap(TextureTarget.Texture2D);
+        _gl.ActiveTexture(TextureUnit.Texture0);
+        Console.Error.WriteLine("[GroundHD] loaded 2048x2048 gravel, asphalt, snow and sand");
+    }
+
     unsafe void EnsureDreamcastWaterTexture()
     {
         GpuHle.DreamcastWaterTexture? source =
@@ -7627,6 +7673,7 @@ public sealed class EnhancedGlBackend : Hle.IGpuBackend
         if (_progPrim != 0) _gl.DeleteProgram(_progPrim);
         if (_progPresent != 0) _gl.DeleteProgram(_progPresent);
         if (_progPresent24 != 0) _gl.DeleteProgram(_progPresent24);
+        if (_groundDetail != 0) _gl.DeleteTexture(_groundDetail);
         if (_presentTex != 0) _gl.DeleteTexture(_presentTex);
         if (_dreamcastWaterTexture != 0)
             _gl.DeleteTexture(_dreamcastWaterTexture);

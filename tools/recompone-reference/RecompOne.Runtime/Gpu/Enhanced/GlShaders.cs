@@ -222,6 +222,8 @@ internal static class GlShaders
         noperspective in vec3 vBary;
         in float vDepth;
         in vec3 vOilView;
+        uniform sampler2D uGroundDetail;
+        uniform int uGroundProfile;
         uniform int uOilContacts;
         uniform vec4 uOilX, uOilZ;
         uniform vec4 uOilContact[16];
@@ -709,6 +711,37 @@ internal static class GlShaders
                 return uBlend;
             return vec4(0.25, 0.25, 0.25, 1.0);
         }
+        // One continuous world-space surface across the grid, including the
+        // two sides of the LOD boundary. Mips filter the fine layer at speed.
+        vec3 hdGround(vec3 base) {
+            if (uGroundProfile==0 || dot(uOilX.xyz,uOilX.xyz)<.8) return base;
+            vec4 view=vec4(vOilView,1.);
+            vec2 p=vec2(dot(uOilX,view),dot(uOilZ,view));
+            vec4 fine=texture(uGroundDetail,p/1920.)-.5;
+            vec4 bed=texture(uGroundDetail,mat2(.8,.6,-.6,.8)*p/5130.)-.5;
+            bool route=(vFlags & (1 << 30))!=0;
+            float lum=dot(base,vec3(.299,.587,.114));
+            float neutral=1.-smoothstep(.04,.18,max(base.r,base.g)-min(base.b,base.g));
+            float asphalt=route ? neutral*(1.-smoothstep(.61,.90,lum)) : 0.;
+            float relief=fine.r*.93+bed.r*.54;
+            vec3 tint=vec3(1.04,.99,.93);
+            if(uGroundProfile==2) {
+                float snow=smoothstep(.24,.66,lum);
+                relief=mix(relief,fine.b*.86+bed.b*.62,snow);
+                tint=mix(tint,vec3(.97,1.,1.07),snow);
+                asphalt*=1.-snow;
+            } else if(uGroundProfile==3) {
+                relief=fine.r*.57+fine.a*.69+bed.a*.62;
+            }
+            relief=mix(relief,fine.g*1.32+bed.g*.44,asphalt);
+            float weight=1.-smoothstep(2500.,8800.,vOilView.z);
+            // Preserve white lane paint and avoid clipping bright snow.
+            if(route && uGroundProfile!=2) weight*=1.-.78*smoothstep(.70,.95,lum);
+            vec3 gain=mix(base,vec3(.52),.33);
+            vec3 detail=relief*gain*mix(tint,vec3(1.),asphalt);
+            return clamp(base+detail*weight,0.,1.);
+        }
+
         // Terrain receivers only. Car space has +Y down and +Z forward.
         vec3 litGround(vec3 base) {
             vec4 view=vec4(vOilView,1.);
@@ -855,6 +888,8 @@ internal static class GlShaders
                     stockPaintCorrection(vertexColor.rgb));
                 if ((vFlags & (1 << 27)) != 0)
                     corrected = oilGround(corrected,vec2(0.),true);
+                if (vFlags<0 || (vFlags & (1 << 30))!=0)
+                    corrected = hdGround(corrected);
                 if ((vFlags & ((1 << 29) | (1 << 30))) != 0)
                     corrected = litGround(corrected);
                 float materialAlpha = vMaterial == MaterialWaterBase
@@ -1145,6 +1180,8 @@ internal static class GlShaders
                     smoothstep(1.,18.,sampleUV.y-float(vUvBounds.y)));
             if ((vFlags & (1 << 26)) != 0 && vTerrainMipRect.z > 0.0)
                 corrected = oilGround(corrected, sampleUV, false);
+            if (vFlags<0 || (vFlags & (1 << 30))!=0 || ((vFlags & (1 << 29))!=0 && vTerrainMipRect.z>0.))
+                corrected = hdGround(corrected);
             if ((vFlags & (1 << 30)) != 0 || ((vFlags & (1 << 29)) != 0 && vTerrainMipRect.z > 0.0))
                 corrected = litGround(corrected);
             float materialAlpha = vMaterial == MaterialWaterSurface

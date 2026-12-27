@@ -1,0 +1,134 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>V8 · Mesh studio</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;background:#101619;color:#f2eee7;font:15px system-ui;width:min(1200px,95%)}
+header,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0}
+h1{font-size:26px;letter-spacing:-1px;margin:0 auto 0 0}
+b,output{color:#ffbd61;font:600 14px monospace}
+button,select{font:inherit;background:#19272e;color:inherit;padding:9px 13px;border-radius:6px;border:1px solid #495964;cursor:pointer}
+button:hover,select:hover{border-color:#ffbd61}canvas{display:block;width:100%;height:min(65vh,65vw);background:radial-gradient(ellipse at 50% 65%,#a2afb3,#52626b 55%,#243137);border-radius:10px;touch-action:none;cursor:grab}
+p{color:#b7c3c9}input{accent-color:#ffbc57}
+</style>
+<header><h1><b>V8 / 04</b> &nbsp; Mesh studio</h1><select aria-label="Model" id="model"></select><select aria-label="Part" id="part"></select><output id="stats"></output></header>
+<canvas id="view"></canvas>
+<nav><button id="reset">Reset</button><button id="rear">Rear</button><button id="side">Side</button><button id="front">Front</button>
+<label>Zoom <input id="zoom" min="0.6" max="4" step=".05" value="1" type="range"></label>
+<label><input type="checkbox" id="wire">Wireframe</label><label><input type="checkbox" id="flat">Clay</label>
+<button id="export">Export OBJ</button></nav>
+<p>Drag to orbit. Scroll to zoom. Select a part to inspect its geometry. Lighting and colours are studio approximations. OBJ exports the visible geometry at its assembled size.</p>
+<script>
+const {models,materials}=__DATA__;
+const $=id=>document.getElementById(id);
+const canvas=$('view'), gl=canvas.getContext('webgl2',{antialias:true});
+if(!gl){$('stats').textContent='WebGL 2 required';throw Error('No WebGL 2')}
+const program=gl.createProgram();
+function compile(type,source){
+ const s=gl.createShader(type);gl.shaderSource(s,'#version 300 es\n'+source);gl.compileShader(s);
+ if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+ gl.attachShader(program,s)
+}
+compile(gl.VERTEX_SHADER,`
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in float material;
+uniform vec3 center;
+uniform vec2 angles;
+uniform vec2 scale;
+out vec3 n;
+flat out int kind;
+vec3 rotate(vec3 v){
+ vec2 a=cos(angles),b=sin(angles);
+ v.xz=mat2(a.x,-b.x,b.x,a.x)*v.xz;
+ v.yz=mat2(a.y,b.y,-b.y,a.y)*v.yz;
+ return v;
+}
+void main(){
+ vec3 p=rotate(position-center)*scale.x;
+ gl_Position=vec4(p.x*scale.y,-p.y,p.z*0.25,1.+p.z*0.18);
+ n=rotate(normal);kind=int(material);
+}`);
+compile(gl.FRAGMENT_SHADER,`
+precision highp float;
+in vec3 n;flat in int kind;
+uniform vec3 colors[32];uniform int clay;
+out vec4 rgb;
+void main(){
+ vec3 N=normalize(n);if(N.z>0.)N=-N;
+ vec3 L=normalize(vec3(-.5,-.85,-.55));
+ vec3 base=clay==1?vec3(.72):colors[kind];
+ float shine=clay==1?.09:(kind==1||kind==2?.85:kind==3?.02:.23);
+ float highlight=pow(max(dot(N,normalize(L+vec3(0,0,-1))),0.),26.);
+ vec3 R=reflect(vec3(0,0,1),N);
+ vec3 environment=mix(vec3(.16,.11,.08),vec3(.46,.72,.93),smoothstep(-.15,.12,-R.y));
+ environment+=vec3(.7)*exp(-abs(R.y+.12)*19.);
+ vec3 c=base*(.48+.58*max(0.,dot(N,L)))+shine*(.54*environment+highlight);
+ if(clay==0&&(kind==5||kind==21))c=base;
+ rgb=vec4(c,1.);
+}`);
+gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+gl.useProgram(program);gl.enable(gl.DEPTH_TEST);
+const u=name=>gl.getUniformLocation(program,name);
+const palette='097faa 102439 909697 191a20 a0abb0 fff1c4 ff9209 fa2410 0b1015 c73611 67432b 505863 974427 f4ac19 486636 9f9957 a25d34 d6ae66 734537 8f8980 ff4e12 ff8a52 c48129 eddfc5 222629 f97508'.split(' ');
+if(materials.length!==palette.length)throw Error('Add the new material to the studio palette');
+gl.uniform3fv(u('colors[0]'),palette.flatMap(hex=>hex.match(/../g).map(c=>parseInt(c,16)/255)));
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i==2?1:3,gl.FLOAT,false,28,12*i)}
+let yaw=.73,pitch=.24,vertices,lines,radius;
+function draw(){
+ const d=Math.min(2,devicePixelRatio);
+ canvas.width=Math.round(canvas.clientWidth*d);canvas.height=Math.round(canvas.clientHeight*d);
+ gl.viewport(0,0,canvas.width,canvas.height);
+ gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniform2f(u('angles'),yaw,pitch);
+ gl.uniform2f(u('scale'),.99*$('zoom').value/radius,canvas.height/canvas.width);
+ gl.uniform1i(u('clay'),+$('flat').checked);
+ if($('wire').checked)gl.drawElements(gl.LINES,lines,gl.UNSIGNED_INT,0);
+ else gl.drawArrays(gl.TRIANGLES,0,vertices.length/7)
+}
+const edges=gl.createBuffer();
+function load(){
+ const model=models[$('model').selectedIndex];
+ const parts=model.meshes.filter((_,i)=>!$('part').selectedIndex||i+1===$('part').selectedIndex);
+ const blocks=parts.map(p=>new Float32Array(Uint8Array.from(atob(p.data),c=>c.charCodeAt(0)).buffer));
+ vertices=new Float32Array(blocks.reduce((s,v)=>s+v.length,0));
+ let offset=0;for(const block of blocks){vertices.set(block,offset);offset+=block.length}
+ const min=[Infinity,Infinity,Infinity],max=min.map(x=>-x);
+ for(let i=0;i<vertices.length;i+=7)for(let j=0;j<3;j++){min[j]=Math.min(min[j],vertices[i+j]);max[j]=Math.max(max[j],vertices[i+j])}
+ gl.uniform3fv(u('center'),min.map((v,i)=>(max[i]+v)/2));
+ radius=Math.max(...min.map((v,i)=>max[i]-v))*.56;
+ gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+ const idx=[];for(let i=0;i<vertices.length/7;i+=3)idx.push(i,i+1,i+1,i+2,i+2,i);
+ gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,edges);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint32Array(idx),gl.STATIC_DRAW);lines=idx.length;
+ $('stats').textContent=(vertices.length/21).toLocaleString('en-GB')+' triangles';
+ $('zoom').value=1;draw()
+}
+function modelChanged(){
+ $('part').replaceChildren(new Option('All parts'));
+ for(const m of models[$('model').selectedIndex].meshes)$('part').add(new Option(m.name+' · '+m.group));
+ load()
+}
+for(const m of models)$('model').add(new Option(m.name));
+$('model').onchange=modelChanged;$('part').onchange=load;
+for(const id of ['zoom','wire','flat'])$(id).oninput=draw;
+for(const [id,a] of Object.entries({rear:0,side:Math.PI/2,front:Math.PI,reset:.73}))
+ $(id).onclick=()=>{yaw=a;pitch=id==='reset'?.24:0;$('zoom').value=1;draw()};
+canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId);
+canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId)){yaw+=e.movementX*.009;pitch=Math.max(-1.5,Math.min(1.5,pitch-e.movementY*.009));draw()}};
+canvas.onwheel=e=>{e.preventDefault();$('zoom').value=+$('zoom').value-Math.sign(e.deltaY)*.1;draw()};
+$('export').onclick=()=>{
+ const out=['# V8 studio, Y up'];
+ for(let i=0;i<vertices.length;i+=7){
+  const [x,y,z,nx,ny,nz]=vertices.subarray(i,i+6);
+  out.push('v '+[x,-y,-z].join(' '),'vn '+[nx,-ny,-nz].join(' '));
+ }
+ let mat=-1;
+ for(let i=0;i<vertices.length;i+=21){
+  if(mat!==vertices[i+6]){mat=vertices[i+6];out.push('g '+materials[mat])}
+  const a=i/7+1;out.push('f '+[a,a+1,a+2].map(j=>j+'//'+j).join(' '));
+ }
+ const a=document.createElement('a');a.download='mesh.obj';a.href=URL.createObjectURL(new Blob([out.join('\n')]));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+};
+window.onresize=draw;modelChanged();
+</script></html>

@@ -610,3 +610,9 @@ between 3275 and 3304, even with the standard 80-cell range. Do not
 attribute the earlier flashing solely to extended range. See the local
 Studio4/test/s3_ski_resort.log. The previous preview runtime and viewer
 are in backup-before-sheila. The updated launcher passed the source probe.
+
+### Phase 4 offline iteration and HD terrain
+
+See [the studio guide](../tools/recompone-v8/studio/README.md) for the standalone mesh viewer and the four-channel 2048² ground generator. Place ground-hd.rgba alongside the runtime. The Phase 4 launchers enable RECOMPONE_GROUND_HD by default. Use play_phase4_standard_ground.cmd for an A/B test. Missing or incorrectly sized files fall back to the previous ground. Keep Phase 4 lighting enabled for the world transforms.
+
+The shader layers world-space detail over existing ground, fades it with distance and estimates asphalt from route colour. Ski Resort and Sand Factory have separate profiles. This changes surface appearance only. It does not extend the visible range or repair terrain links.

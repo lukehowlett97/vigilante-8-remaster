@@ -28,6 +28,7 @@ internal static class DetailRenderer
         internal readonly Vector4[] Lamps = new Vector4[4], Contacts = new Vector4[16];
         internal Vector4 WorldX, WorldZ;
         internal Matrix4x4 ViewToCar;
+        internal int GroundProfile;
         internal int LampCount, ContactCount, Tick = -1;
         internal bool OilActive, NeedsCamera;
         internal float NearestCar;
@@ -53,6 +54,7 @@ internal static class DetailRenderer
         ContactRevision++;
     }
 
+    internal static int GroundProfile => current.GroundProfile;
     internal static bool OilActive { get => current.OilActive; private set => current.OilActive=value; }
     internal static Vector4 WorldX { get => current.WorldX; set => current.WorldX=value; }
     internal static Vector4 WorldZ { get => current.WorldZ; set => current.WorldZ=value; }
@@ -100,6 +102,7 @@ internal static class DetailRenderer
     {
         Packets.Clear(); Owners.Clear(); pending=null; tick=-1;
         OilActive=false;
+        current.GroundProfile=0;
         ContactCount=LampCount=0;
         ViewToCar=default;
         nearestCar=float.PositiveInfinity;
@@ -113,6 +116,11 @@ internal static class DetailRenderer
             tick=GpuHle.DebugGameplayTick;
             OilActive=EnvironmentEnabled && GpuHle.GameplayActive &&
                 Dispatch.Dispatcher.ActiveNames.Contains("OILFIELD", StringComparer.OrdinalIgnoreCase);
+            if(Lighting && GpuHle.GameplayActive) {
+                var names=Dispatch.Dispatcher.ActiveNames;
+                current.GroundProfile=names.Contains("SKIRESRT", StringComparer.OrdinalIgnoreCase) ? 2 :
+                    names.Contains("SANDFACT", StringComparer.OrdinalIgnoreCase) ? 3 : 1;
+            }
             NeedsCamera=OilActive || (Lighting && GpuHle.GameplayActive);
         }
         pending=group<0 ? null : new Draw(group,owner,source);
